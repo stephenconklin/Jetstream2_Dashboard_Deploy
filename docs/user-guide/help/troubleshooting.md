@@ -495,7 +495,7 @@ Common ones are covered in [Part 1](../part1-instance/create-instance.md#common-
 | About | Ask |
 |---|---|
 | This guide, the **Deploy My Dashboard** application, or publishing | Open an issue on [GitHub](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/issues) (needs a free account) |
-| The same, if you're a **UMCES** researcher | A GitHub issue, or contact G Burch Fisher or Stephen Conklin directly |
+| The same, if you're a **UMCES** researcher | A GitHub issue, or contact G. Burch Fisher, Ph.D. (Associate Research Scientist, CGC-SCIPE program, UMCES) or Stephen Conklin directly |
 | Jetstream2: allocations, quotas, instances or volumes that won't start | [help@jetstream-cloud.org](mailto:help@jetstream-cloud.org) |
 
 ### What to send

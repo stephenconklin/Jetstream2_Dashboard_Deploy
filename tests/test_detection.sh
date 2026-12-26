@@ -242,6 +242,12 @@ check -- '^code_notes=0$'
 project utf16-list;      file app.py "$STREAMLIT"
 printf 'streamlit==1.4\r\n' | iconv -t UTF-16 > "$PROJECT/requirements.txt"
 check -- '^code_notes=0$'
+project latin1-code
+printf '# r\351sum\351\nx <- "caf\351"\nlibrary(shiny)\nlibrary(sf)\nshinyApp(ui, server)\n' > "$PROJECT/app.R"
+check -- '^framework=r-shiny$' '^entry_file=app.R$' '^base_image=rocker/geospatial'
+project latin1-rmd
+printf -- '---\ntitle: r\351sum\351\nruntime: shiny\n---\n' > "$PROJECT/report.Rmd"
+check -- '^framework=r-shiny$' '^entry_file=report.Rmd$'
 project conda-list;      file app.py "$STREAMLIT"
 file requirements.txt 'streamlit==1.40\npandas @ file:///croot/pandas_1/work\npywin32==306\ncolorama; sys_platform == "win32"\n'
 check -- '^code_notes=2$' 'starting with pandas' 'lists pywin32, which'

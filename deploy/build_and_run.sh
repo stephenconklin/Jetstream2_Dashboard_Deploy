@@ -96,6 +96,11 @@
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 
+# Projects come in any encoding. In a UTF-8 locale a Mac's awk, sed and tr stop
+# at the first byte that isn't valid UTF-8, so an older Latin-1 file would read
+# as empty. It also makes sorting the same on every machine.
+export LC_ALL=C
+
 TOOLING_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$TOOLING_DIR/lib/common.sh"
 source "$TOOLING_DIR/lib/detect_framework.sh"

@@ -7,10 +7,11 @@
 Point it at an **R Shiny**, **Plotly Dash**, **Python Shiny**, or **Streamlit** project.<br>
 Get back a public URL that stays up.
 
-[**📖 Read the guide**](https://jetstream2-dashboard-deploy.readthedocs.io/) · [Quick start](#quick-start-command-line) · [How it works](#how-it-works)
+[**📖 Read the guide**](https://jetstream2-dashboard-deploy.readthedocs.io/) · [Quick start](#quick-start-command-line) · [How it works](#how-it-works) · [Getting help](#getting-help)
 
 [![Docs](https://readthedocs.org/projects/jetstream2-dashboard-deploy/badge/?version=latest)](https://jetstream2-dashboard-deploy.readthedocs.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Tests](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/actions/workflows/tests.yml/badge.svg)](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/actions/workflows/tests.yml)
 ![Frameworks](https://img.shields.io/badge/R%20Shiny%20·%20Dash%20·%20Python%20Shiny%20·%20Streamlit-supported-success)
 
 </div>
@@ -26,7 +27,8 @@ Between you and that link sits a stack most researchers were never meant to lear
 **This project removes that stack from your job description.**
 
 <div align="center">
-  <img src="docs/assets/readme/01-desktop-app.svg" alt="The Deploy My Dashboard application — four tabs: your app, your data, publish, manage" width="100%">
+  <img src="docs/assets/readme/01-desktop-app.png" alt="The Deploy My Dashboard application, with four tabs: your app, your data, publish and manage. It has recognised a Plotly Dash project and shows that it is live." width="85%">
+  <br><em>The desktop application, with a demo project published.</em>
 </div>
 
 ## What it does
@@ -38,14 +40,15 @@ Drop in a project. It reads your code to work out which of the four frameworks y
 | 🔍 **Works out your framework from your code** | Not from filenames — `app.py` could be three different things. It reads the imports. |
 | 🧩 **Takes your project as it is** | Your main file doesn't need to be called `app.R`, your spreadsheets can sit next to your code, and a stale `.Rprofile` won't crash it. If several files could be the app, it asks. |
 | 🔎 **Checks your code for laptop-only habits** | Paths to your own disk, `setwd()`, file names whose capitals don't match — flagged with file and line before you publish. |
-| 📦 **Handles the dependency mess** | Generates a missing `renv.lock` for you. Detects geospatial R projects and switches to a GDAL-ready base image automatically. |
+| 📦 **Handles the dependency mess** | Uses the R or Python version your project records. Generates a missing `renv.lock` for you. Detects geospatial R projects and switches to a GDAL-ready base image automatically. |
 | 🗄️ **Small data travels with the app; big data stays put** | A few files next to your code are published with it. A large dataset lives on a storage volume and is attached at run time — so updating it takes a restart, not a rebuild. |
 | 🌐 **Production web server included** | nginx in front, with WebSockets, gzip, rate limiting and a real maintenance page. Point your own domain name at the server and one button gives it free HTTPS, renewed automatically. Without one, nothing changes. |
 | ❤️ **Stays up** | Restarts on crash, and a watchdog catches the harder failure — alive but no longer answering. Survives reboots. |
 | 🖥️ **No terminal required** | A desktop application walks researchers through it step by step, always showing what's live and what's left to do. It's a thin front end over the same scripts, so nothing is hidden. |
 
 <div align="center">
-  <img src="docs/assets/readme/02-published-dashboard.svg" alt="A published dashboard live in a browser at a fixed IP address" width="100%">
+  <img src="docs/assets/readme/02-published-dashboard.png" alt="A published dashboard: a chart of dissolved oxygen at three river stations, with menus to choose the measure and stations" width="85%">
+  <br><em>The same project, published. (A demo; the data is made up.)</em>
 </div>
 
 ## Who this is for
@@ -79,12 +82,15 @@ Two scripts with one clean split between them. **`bootstrap.sh` provisions the h
 Your code — and any small data kept beside it — is baked into the image, so it's self-contained and versioned. Large data on a storage volume is not, so you can update it without rebuilding. A health check feeds a watchdog that restarts the container if it stops answering.
 
 <div align="center">
-  <img src="docs/assets/readme/03-manage-tab.svg" alt="The Manage tab, showing health, storage, and the app's log" width="100%">
+  <img src="docs/assets/readme/03-manage-tab.png" alt="The Manage tab, showing the dashboard's health, storage, web address and recent output" width="85%">
+  <br><em>The Manage tab says whether it's working and, if not, which part isn't.</em>
 </div>
 
 ## Quick start (command line)
 
 For the click-through version, see **[the guide](https://jetstream2-dashboard-deploy.readthedocs.io/)** — it starts from creating the Jetstream2 instance.
+
+You need an Ubuntu 22.04 or 24.04 instance with about 60 GB of disk (an `m3.medium`, or an `m3.small` with a custom disk size).
 
 ```bash
 git clone https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy.git
@@ -144,17 +150,23 @@ deploy/
 │   ├── detect_framework.sh  #   framework and main-file detection
 │   ├── base_image.sh        #   which R or Python to build on, from the project's own files
 │   ├── check_code.sh        #   advisory check for laptop-only habits in the code
+│   ├── deps.sh              #   the package list: whose it is, and when to refresh it
 │   ├── proxy.sh             #   where the container binds, and how it's health-checked
 │   ├── disk.sh              #   free space, and reclaiming it
+│   ├── domain.sh            #   whether a domain name points at this server
+│   ├── host_apt.sh          #   package installs that wait for Ubuntu's own updates
+│   ├── vnc_firewall.sh      #   root-only: keep the web desktop's port off the internet
+│   ├── wait_for_volumes.sh  #   root-only: at boot, start Docker after the data volume
 │   └── persist_mount.sh     #   root-only: make a data volume survive reboot
 ├── nginx/                   # the reverse proxy config + maintenance page
-├── docker/                  # one Dockerfile per framework, plus the R dependency scripts
+├── docker/                  # one Dockerfile per framework, plus the scripts they use
 ├── gui/                     # the desktop application (Tkinter, stdlib only)
-├── desktop/                 # launcher icon + researcher image build script
+├── desktop/                 # launcher icon + scripts to build and clean the researcher image
 └── app/                     # drop-in slot for the project to deploy (gitignored)
 
 examples/                    # one minimal self-test app per framework, plus a
                              #   researcher-style R app (odd file name, data beside code)
+tests/                       # tests that need no Docker; GitHub runs them on every push
 docs/user-guide/             # the guide, published to Read the Docs
 ```
 
@@ -188,7 +200,7 @@ The desktop application's **Manage** tab renders the same output, re-checks ever
 git config core.hooksPath .githooks   # one-time: run both automatically before each commit
 ```
 
-GitHub runs both on every push. They cover how a project is detected, checked and prepared, and the desktop app's logic, but not whether an image builds or an app starts; for that, run one of the bundled examples through `build_and_run.sh`. Note that R Shiny builds on Apple Silicon go through emulation, so they're slow but they do work.
+GitHub runs both on every push, on Ubuntu and (the tests only) on a Mac. They cover how a project is detected, checked and prepared, and the desktop app's logic, but not whether an image builds or an app starts; for that, run one of the bundled examples through `build_and_run.sh`. Note that R Shiny builds on Apple Silicon go through emulation, so they're slow but they do work.
 
 Build the docs locally:
 
@@ -200,6 +212,12 @@ mkdocs serve        # http://127.0.0.1:8000
 Design rationale for the repository itself lives in [`CLAUDE.md`](CLAUDE.md).
 
 </details>
+
+## Getting help
+
+- **This project:** open a [GitHub issue](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/issues). Issues are public, so read [what to send](https://jetstream2-dashboard-deploy.readthedocs.io/en/latest/help/troubleshooting/#asking-for-help) first.
+- **UMCES researchers** can also contact G. Burch Fisher, Ph.D. (Associate Research Scientist, CGC-SCIPE program, UMCES) or Stephen Conklin directly.
+- **Jetstream2 itself** (allocations, instances, volumes): [help@jetstream-cloud.org](mailto:help@jetstream-cloud.org)
 
 ## License
 

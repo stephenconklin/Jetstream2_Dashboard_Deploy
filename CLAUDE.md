@@ -96,6 +96,8 @@ The pre-commit hook fires when anything under `deploy/`, `examples/`, `tests/` o
 
 The tests cover detection, the code check, base-image choice and build-copy preparation (through `--dry-run --porcelain` and `prepare_r_build_copy()`), plus the GUI's pure logic and publish record. A new detection or code-check rule needs a line in `tests/test_detection.sh`, including a case it must *not* flag. They say nothing about whether an image builds or an app starts, and don't touch bootstrap, nginx, volumes or TLS: verifying a change there still means running one of the commands above. The repo is public, so fixtures are made up, never copied from a researcher's project.
 
+`build_and_run.sh` exports `LC_ALL=C` so project files in any encoding can be read: in UTF-8, a Mac's `awk`/`sed`/`tr` stop at the first invalid byte. The tests run in `C.UTF-8` on purpose, so they fail without it.
+
 Two shellcheck conventions worth knowing before editing these scripts: `build_and_run.sh` carries a file-wide `source-path=SCRIPTDIR` directive so `-x` can follow `lib/*.sh` (without it, every variable the sourced functions consume is reported as an unused assignment), and **any comment line beginning with the word "shellcheck" is parsed as a directive** — prose mentioning the tool must not start a line with its name, or the file fails to parse.
 
 ## Architecture

@@ -17,6 +17,9 @@ PROJECT=""
 
 # Whatever is set in the shell or on this server must not change the answers.
 unset FRAMEWORK ENTRY_FILE BASE_IMAGE DATA_DIR DATA_SUBDIR BUNDLE_DATA CONTAINER_PORT
+# UTF-8, as in a real terminal: a Mac's tools reject other encodings there, and
+# an empty setting, as an editor or a hook may have, hides that.
+export LC_ALL=C.UTF-8
 export DASHBOARD_PROXY_ENV="$WORK/no-proxy.env"
 
 project() {
