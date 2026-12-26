@@ -11,6 +11,10 @@
 # in so the real build (and every rebuild after) is reproducible.
 args <- commandArgs(trailingOnly = TRUE)
 project_dir <- if (length(args) >= 1) args[[1]] else "."
+output <- if (length(args) >= 2) args[[2]] else file.path(project_dir, "renv.lock")
+# A lockfile this tool made earlier, when the code has since started using more
+# packages: its versions are kept and the new ones added.
+previous <- if (length(args) >= 3) args[[3]] else NULL
 
 # See install_deps.R for why both options are needed: rocker images point
 # "CRAN" at a frozen Posit Package Manager snapshot, and renv prefers that
@@ -89,7 +93,16 @@ pin_incompatible_versions <- function(pkgs, lib_dir) {
     }
   }
 }
-pin_incompatible_versions(required, lib_dir)
+if (!is.null(previous)) {
+  tryCatch(
+    renv::restore(project = project_dir, library = lib_dir, lockfile = previous,
+                  prompt = FALSE),
+    error = function(e) stop("Couldn't install the versions already in renv.lock: ",
+                             conditionMessage(e), "\nTo start afresh with current ",
+                             "versions, delete renv.lock and publish again.", call. = FALSE)
+  )
+}
+pin_incompatible_versions(setdiff(required, rownames(installed.packages(lib_dir))), lib_dir)
 
 # install.packages() prints errors but returns normally (not an R error
 # condition) on partial failure — e.g. a transient CRAN/mirror timeout — so
@@ -126,7 +139,7 @@ if (length(missing) > 0) {
 renv::snapshot(
   project = project_dir,
   library = .libPaths(),
-  lockfile = file.path(project_dir, "renv.lock"),
+  lockfile = output,
   packages = required,
   prompt = FALSE
 )

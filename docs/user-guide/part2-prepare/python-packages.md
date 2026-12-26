@@ -114,7 +114,8 @@ use. That's harmless but slow. Two tidier options:
 
     If you manage the project with [uv](https://docs.astral.sh/uv/) and have a
     `pyproject.toml` and `uv.lock`, **you don't have to do anything** — the
-    deployment generates `requirements.txt` from your lockfile automatically.
+    deployment generates `requirements.txt` from your lockfile automatically,
+    and again whenever `uv.lock` changes (unless you've edited it).
 
     To do it yourself anyway:
 

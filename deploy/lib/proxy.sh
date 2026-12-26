@@ -142,6 +142,27 @@ public_curl_args() {
   fi
 }
 
+# HTTP status for a URL, or 000 if nothing answered at all. Never fails: the
+# whole point is to report unreachability, not to exit on it.
+#
+# The `|| echo` fallback that would be the obvious way to write this is a
+# trap: on a refused connection curl prints "000" via -w AND exits non-zero,
+# so the fallback appends a second one and the result reads "000000".
+# http_code URL [TIMEOUT [extra curl args...]]
+http_code() {
+  command -v curl >/dev/null 2>&1 || { echo "000"; return 0; }
+  local url="$1" timeout="${2:-8}" code
+  shift; [[ $# -gt 0 ]] && shift
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$timeout" "$@" "$url" 2>/dev/null)" || true
+  echo "${code:-000}"
+}
+
+# Whether a status means the app is up. Any answer below 500 does, by the same
+# reasoning as app_health_cmd() below: a login page is a 401.
+http_code_is_alive() {
+  [[ "$1" =~ ^[1-4][0-9][0-9]$ ]]
+}
+
 # IDs of containers publishing a given HOST port, one per line.
 #
 # Deliberately NOT `docker ps --filter publish=<port>`. What that filter
@@ -202,7 +223,11 @@ app_health_cmd() {
     r-shiny)
       # Dockerfile.r-shiny installs curl for the Shiny Server .deb download,
       # so it is always present in this image.
-      echo "curl -fsS -o /dev/null --max-time 20 http://127.0.0.1:${port}/"
+      #
+      # 503 is Shiny Server at its visitor limit (simple_scheduler in
+      # shiny-server.conf). Counting that as a failure would have autoheal
+      # restart a dashboard, and disconnect everyone, for being popular.
+      echo "code=\$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 http://127.0.0.1:${port}/); [ \"\$code\" -ge 100 ] && { [ \"\$code\" -lt 500 ] || [ \"\$code\" -eq 503 ]; }"
       ;;
     dash|python-shiny|streamlit)
       # Python is guaranteed by the base image these three build on.

@@ -26,6 +26,8 @@ BUILD_CTX=""
 # SIGTERM mid-build) left it behind in /tmp every time — up to megabytes for
 # an R build.
 BUILD_LOG=""
+# Where a preflight container leaves the file it generated.
+GENERATED_DIR=""
 cleanup_build_ctx() {
   if [[ -n "${BUILD_CTX:-}" && -d "${BUILD_CTX:-}" ]]; then
     rm -rf "$BUILD_CTX"
@@ -33,6 +35,8 @@ cleanup_build_ctx() {
   BUILD_CTX=""
   [[ -n "${BUILD_LOG:-}" ]] && rm -f "$BUILD_LOG"
   BUILD_LOG=""
+  [[ -n "${GENERATED_DIR:-}" ]] && rm -rf "$GENERATED_DIR"
+  GENERATED_DIR=""
   cleanup_preflight_containers
 }
 
@@ -65,8 +69,8 @@ trap 'cleanup_build_ctx; exit 130' INT
 trap 'cleanup_build_ctx; exit 143' TERM
 
 # Internal container port each framework's server listens on by default.
-# `docker run -p 80:$PORT` and each Dockerfile's `--build-arg PORT=$PORT`
-# both draw from this single source of truth. A `case` (not a bash-4
+# Each Dockerfile's `ARG PORT` default matches; run_container() passes the port
+# in use as the PORT environment variable, which the Python servers read. A `case` (not a bash-4
 # associative array) so this stays compatible with macOS's ancient default
 # bash 3.2 as well as Jetstream2's modern Ubuntu bash.
 container_port_for_framework() {
@@ -115,8 +119,11 @@ measure_project_size() {
   [[ "$APP_FOLDER_KB" -lt 0 ]] && APP_FOLDER_KB=0
   DATA_SUBDIR_KB=0
   if [[ -d "$PROJECT_DIR/$DATA_SUBDIR" ]]; then
-    DATA_SUBDIR_KB="$( (du -sk "$PROJECT_DIR/$DATA_SUBDIR" 2>/dev/null || true) | awk 'NR==1 {print $1+0}')"
+    # The trailing /. follows a data folder that is a link to somewhere else.
+    DATA_SUBDIR_KB="$( (du -sk "$PROJECT_DIR/$DATA_SUBDIR/." 2>/dev/null || true) | awk 'NR==1 {print $1+0}')"
     DATA_SUBDIR_KB="${DATA_SUBDIR_KB:-0}"
+    # A link's contents weren't in the folder total above, but do get published.
+    [[ -L "$PROJECT_DIR/$DATA_SUBDIR" ]] && APP_FOLDER_KB=$(( APP_FOLDER_KB + DATA_SUBDIR_KB ))
   fi
   return 0
 }
@@ -326,7 +333,9 @@ resolve_build_platform() {
   fi
 }
 
-# R Shiny only: if the project has no renv.lock, generate one before the
+# R Shiny only: if the project has no renv.lock (or RENV_LOCK_REFRESH is 1:
+# one this tool made, before the code started using more packages — see
+# deps.sh), generate one before the
 # real `docker build`, by building Dockerfile.r-shiny's `deps-base` stage
 # (the same apt/compile-header environment the real build uses) and running
 # generate_lock.R inside it — a plain `docker run`, not `docker build`, so a
@@ -342,7 +351,14 @@ resolve_build_platform() {
 # overrides IMAGE_NAME/BUILD_TARGET to reuse build_image() for the
 # deps-base stage, then restores them.
 generate_renv_lock() {
-  echo "No renv.lock found — generating one against $BASE_IMAGE before the build..." >&2
+  local previous_args=()
+  if [[ "${RENV_LOCK_REFRESH:-0}" -eq 1 ]]; then
+    echo "Your code now uses R packages renv.lock doesn't list ($RENV_LOCK_MISSING) — adding" >&2
+    echo "them before the build. The versions already recorded are kept." >&2
+    previous_args=(/app/renv.lock)
+  else
+    echo "No renv.lock found — generating one against $BASE_IMAGE before the build..." >&2
+  fi
 
   local real_image_name="$IMAGE_NAME"
   IMAGE_NAME="${real_image_name}-deps-base"
@@ -365,12 +381,18 @@ generate_renv_lock() {
   docker rm -f "$lockgen_name" >/dev/null 2>&1 || true
   PREFLIGHT_STARTED+=" $lockgen_name"
 
+  # Written to a folder of our own, then copied into the project from here:
+  # the container runs as root, and a file it wrote directly would be
+  # root-owned, leaving the researcher unable to edit or delete it.
+  GENERATED_DIR="$(mktemp -d)"
+
   if ! docker run --rm --name "$lockgen_name" \
     "${run_platform_args[@]+"${run_platform_args[@]}"}" \
     -v "$(cd "$PROJECT_DIR" && pwd):/app" \
+    -v "$GENERATED_DIR:/generated" \
     -v "$TOOLING_DIR/docker/generate_lock.R:/tmp/generate_lock.R:ro" \
     "${real_image_name}-deps-base:latest" \
-    Rscript /tmp/generate_lock.R /app; then
+    Rscript /tmp/generate_lock.R /app /generated/renv.lock "${previous_args[@]+"${previous_args[@]}"}"; then
     echo "Failed to generate renv.lock. See docs/user-guide/reference/deployment.md's 'Pinning R package" >&2
     echo "versions' section for how to resolve a compile failure (e.g. a package needing" >&2
     echo "a newer system library than $BASE_IMAGE ships) by pinning an older version by hand." >&2
@@ -378,6 +400,9 @@ generate_renv_lock() {
     echo "it with 'docker rmi ${real_image_name}-deps-base:latest' once you're done.)" >&2
     exit 1
   fi
+  stamp_renv_lock "$GENERATED_DIR/renv.lock"
+  rm -rf "$GENERATED_DIR"
+  GENERATED_DIR=""
   echo "renv.lock generated at $PROJECT_DIR/renv.lock" >&2
 
   # This preflight tag is scaffolding, not something to keep — untag it so
@@ -399,8 +424,13 @@ generate_renv_lock() {
 #
 # Reads from the caller: PROJECT_DIR.
 generate_requirements_from_uv() {
-  echo "No requirements.txt found, but this project has a uv.lock — generating" >&2
-  echo "requirements.txt from it..." >&2
+  if [[ "${REQS_REFRESH:-0}" -eq 1 ]]; then
+    echo "uv.lock has changed since requirements.txt was generated from it — generating" >&2
+    echo "it again..." >&2
+  else
+    echo "No requirements.txt found, but this project has a uv.lock — generating" >&2
+    echo "requirements.txt from it..." >&2
+  fi
 
   # ghcr.io/astral-sh/uv's ENTRYPOINT is already `uv`, so the command here
   # is just its arguments (no leading `uv` — that would be parsed as an
@@ -410,16 +440,22 @@ generate_requirements_from_uv() {
   docker rm -f "$uvgen_name" >/dev/null 2>&1 || true
   PREFLIGHT_STARTED+=" $uvgen_name"
 
+  # To stdout, not `-o`: the container runs as root, so a file it wrote into
+  # the project would be root-owned.
+  GENERATED_DIR="$(mktemp -d)"
   if ! docker run --rm --name "$uvgen_name" \
-    -v "$(cd "$PROJECT_DIR" && pwd):/app" -w /app \
+    -v "$(cd "$PROJECT_DIR" && pwd):/app:ro" -w /app \
     ghcr.io/astral-sh/uv:latest \
-    export --no-hashes --frozen -o requirements.txt; then
+    export --no-hashes --frozen --no-header > "$GENERATED_DIR/requirements.txt"; then
     echo "Failed to generate requirements.txt from uv.lock. Run 'uv export --no-hashes -o" >&2
     echo "requirements.txt' yourself in the project directory (installing uv locally if" >&2
     echo "needed: https://docs.astral.sh/uv/getting-started/installation/), or write" >&2
     echo "requirements.txt by hand." >&2
     exit 1
   fi
+  stamp_uv_requirements "$GENERATED_DIR/requirements.txt"
+  rm -rf "$GENERATED_DIR"
+  GENERATED_DIR=""
   echo "requirements.txt generated at $PROJECT_DIR/requirements.txt" >&2
 }
 
@@ -445,9 +481,33 @@ generate_requirements_from_uv() {
 #    nothing here needs renv at run time. Only the activation line is
 #    commented out, so anything else the profile sets still applies.
 #
+# 3. A server.R beside the chosen main file is left out. Shiny looks for
+#    server.R before app.R, so one left over from an earlier version of the
+#    app would be published instead of the file the researcher chose. Kept,
+#    with a note, when other code mentions it by name (source("server.R")).
+#
 # Reads FRAMEWORK, ENTRY_FILE from the caller.
 prepare_r_build_copy() {
-  local app_dir="$1"
+  local app_dir="$1" server_file code_file mentioned=0
+
+  if [[ -n "${ENTRY_FILE:-}" ]]; then
+    server_file="$(find "$app_dir" -maxdepth 1 -type f -iname 'server.R' | head -1)"
+    if [[ -n "$server_file" ]]; then
+      while IFS= read -r code_file; do
+        [[ "$code_file" == "$server_file" ]] && continue
+        [[ -n "$(grep_code_lines '["'"'"'/]server\.[Rr]["'"'"']' "$code_file")" ]] && mentioned=1
+      done < <(find "$app_dir" -maxdepth 3 -type f \( -iname '*.R' -o -iname '*.Rmd' \))
+      if [[ "$mentioned" -eq 0 ]]; then
+        rm -f "$server_file"
+        echo "Left ${server_file##*/} out of the build: Shiny would run it instead of $ENTRY_FILE." >&2
+        echo "Your own copy is unchanged." >&2
+      else
+        echo "Warning: Shiny runs ${server_file##*/} in preference to $ENTRY_FILE whenever both are in the" >&2
+        echo "folder. It was kept because your code loads it by name; if the wrong app appears," >&2
+        echo "rename it (and that line), and publish again." >&2
+      fi
+    fi
+  fi
 
   if [[ -n "${ENTRY_FILE:-}" && "$ENTRY_FILE" != "app.R" ]]; then
     # Escaped for an R double-quoted string literal.
@@ -474,6 +534,27 @@ prepare_r_build_copy() {
     echo "Your .Rprofile activates renv — disabled that line in the build (packages are" >&2
     echo "installed into the image instead). Your own copy is unchanged." >&2
   fi
+}
+
+# Fills <context>/deps with what `pip install` reads, for the Dockerfiles to
+# copy before the app's code so that a code change doesn't reinstall anything:
+# requirements.txt and the lists it names with -r/-c. A project that installs
+# something from its own folder (`-e .`) needs all of it there, and
+# reinstalls on every change.
+prepare_python_deps() {
+  local ctx="$1" files file
+  mkdir "$ctx/deps"
+  files="$(requirement_files)"
+  if printf '%s\n' "$files" | grep -qx '\.'; then
+    # Links, not copies, where the filesystem allows: this can be large.
+    cp -Rl "$ctx/app/." "$ctx/deps/" 2>/dev/null || cp -R "$ctx/app/." "$ctx/deps/"
+    return 0
+  fi
+  while IFS= read -r file; do
+    [[ -n "$file" && -f "$ctx/app/$file" ]] || continue
+    mkdir -p "$ctx/deps/$(dirname "$file")"
+    cp "$ctx/app/$file" "$ctx/deps/$file"
+  done <<< "$files"
 }
 
 # Assembles a temp build context and runs `docker build`, retrying the whole
@@ -534,12 +615,23 @@ build_image() {
   [[ -n "$DATA_DIR" ]] && exclude_args+=("--exclude=./$DATA_SUBDIR")
   tar -cf - -C "$PROJECT_DIR" "${exclude_args[@]}" . | tar -xf - -C "$build_ctx/app"
 
+  # A data folder that is a link (to a volume, usually) was copied as a link,
+  # which points at nothing inside the image. Publish what it leads to.
+  if [[ -z "$DATA_DIR" && -L "$PROJECT_DIR/$DATA_SUBDIR" && -d "$PROJECT_DIR/$DATA_SUBDIR" ]]; then
+    rm -f "$build_ctx/app/$DATA_SUBDIR"
+    if [[ -z "${BUILD_TARGET:-}" ]]; then   # the preflight build doesn't need it
+      mkdir "$build_ctx/app/$DATA_SUBDIR"
+      tar -cf - -C "$PROJECT_DIR/$DATA_SUBDIR/" . | tar -xf - -C "$build_ctx/app/$DATA_SUBDIR"
+    fi
+  fi
+
   touch "$build_ctx/app/apt.txt"   # harmless no-op if the project already has one
 
   # Not for the deps-base preflight, which only reads apt.txt from the copy.
   if [[ "$FRAMEWORK" == "r-shiny" && -z "${BUILD_TARGET:-}" ]]; then
     prepare_r_build_copy "$build_ctx/app"
   fi
+  [[ "$FRAMEWORK" == "r-shiny" ]] || prepare_python_deps "$build_ctx"
 
   # Belt-and-braces against the excludes above drifting out of sync with
   # what the Dockerfiles COPY — .dockerignore is enforced by the daemon.
@@ -614,8 +706,13 @@ DOCKERIGNORE
 # Deliberately conservative: anything not listed here is still retried, so a
 # misclassification costs a slower failure rather than a missed recovery.
 build_failure_is_permanent() {
+  # A dropped connection makes pip and apt print the same "no such package"
+  # messages as a wrong name does, so any sign of one means try again.
+  if grep -qE 'NewConnectionError|ConnectTimeoutError|ReadTimeoutError|Connection broken|Connection reset by peer|Connection timed out|Temporary failure (in name resolution|resolving)|Could not resolve host|Failed to establish a new connection|Failed to fetch|Network is unreachable|TLS handshake timeout' "$1"; then
+    return 1
+  fi
   grep -qE \
-    'metadata-generation-failed|Could not build wheels|legacy-install-failure|fatal error:|Could not find a version that satisfies|No matching distribution found|invalid tag|pull access denied|manifest unknown|manifest for .* not found|Unable to locate package|has no installation candidate|undefined reference to|configure: error:' \
+    'metadata-generation-failed|Could not build wheels|legacy-install-failure|fatal error:|Could not find a version that satisfies|No matching distribution found|invalid tag|pull access denied|manifest unknown|manifest for .* not found|Unable to locate package|has no installation candidate|undefined reference to|configure: error:|renv\.lock asks for versions|Failed to install required package' \
     "$1"
 }
 
@@ -638,12 +735,12 @@ summarize_build_failure() {
   # patterns match nothing at all.
   local specific generic
   specific="$(grep -iE \
-      'error in .+ setup command|metadata-generation-failed|Could not build wheels|Failed building wheel|No matching distribution|Could not find a version that satisfies|fatal error:|Unable to locate package|has no installation candidate|undefined reference to|there is no package called|installation of package .+ had non-zero exit status|configure: error:' \
+      'error in .+ setup command|metadata-generation-failed|Could not build wheels|Failed building wheel|No matching distribution|Could not find a version that satisfies|fatal error:|Unable to locate package|has no installation candidate|undefined reference to|there is no package called|Failed to install required package|failed to find source for|renv.lock asks for|installation of package .+ had non-zero exit status|configure: error:' \
       "$log" \
     | grep -viE 'this error originates from a subprocess|hint: See above|note: This' \
-    | tail -6)"
+    | tail -6)" || true   # no match is an answer, not a reason to stop here
 
-  generic="$(grep -iE 'did not complete successfully|returned a non-zero code' "$log" | tail -2)"
+  generic="$(grep -iE 'did not complete successfully|returned a non-zero code' "$log" | tail -2)" || true
 
   if [[ -n "$specific" ]]; then
     printf '%s\n' "$specific" >&2
@@ -706,8 +803,23 @@ run_container() {
   local data_host_path=""
   if [[ -n "$DATA_DIR" ]]; then
     data_host_path="$(cd "$DATA_DIR" && pwd)"
-    data_mount_args=(-v "$data_host_path:$MOUNT_TARGET" -e "DATA_DIR=$MOUNT_TARGET")
+    # --mount rather than -v: when the folder is missing (a volume that didn't
+    # come back after a reboot), -v creates an empty one and serves a
+    # dashboard with no data, where --mount refuses to start and says why.
+    # Quoted as CSV fields, so a comma in the path is just a character.
+    data_mount_args=(
+      --mount "type=bind,\"source=$data_host_path\",\"target=$MOUNT_TARGET\""
+      -e "DATA_DIR=$MOUNT_TARGET"
+    )
+  elif [[ -d "$PROJECT_DIR/$DATA_SUBDIR" ]]; then
+    # Published with the app: the same variable, so code that reads it works
+    # either way.
+    data_mount_args=(-e "DATA_DIR=$MOUNT_TARGET")
   fi
+
+  # The Python servers listen on $PORT. Shiny Server's port is in its config.
+  local port_args=()
+  [[ "$FRAMEWORK" != "r-shiny" ]] && port_args=(-e "PORT=$INTERNAL_PORT")
 
   # Where this deployment came from, recorded on the container itself.
   #
@@ -779,7 +891,9 @@ run_container() {
     "${run_platform_args[@]+"${run_platform_args[@]}"}" \
     --name "$CONTAINER_NAME" \
     --restart unless-stopped \
+    --log-opt max-size=10m --log-opt max-file=3 \
     -p "$APP_BIND_ADDR:$APP_HOST_PORT:$INTERNAL_PORT" \
+    "${port_args[@]+"${port_args[@]}"}" \
     "${health_args[@]+"${health_args[@]}"}" \
     "${provenance_args[@]+"${provenance_args[@]}"}" \
     "${data_mount_args[@]+"${data_mount_args[@]}"}" \
@@ -851,12 +965,43 @@ r_worker_error() {
      [ -n "$f" ] && grep -v -e "^[[:space:]]*$" -e "^su: " "$f" | tail -n 30' 2>/dev/null || true
 }
 
+# R Shiny only: Shiny Server runs the app as the user `shiny`, who is nobody
+# in particular on the host, so a mounted folder with private permissions
+# can't be read, and one with ordinary permissions can't be saved into. Says
+# so with the command that fixes it. Published data isn't affected: the image
+# gives it to `shiny`. Advisory, like the code check.
+check_r_data_access() {
+  [[ "$FRAMEWORK" == "r-shiny" && -n "$DATA_DIR" ]] || return 0
+  local host_path unreadable
+  host_path="$(cd "$DATA_DIR" && pwd)"
+  # Two levels, and only the first problem: a check, not an audit.
+  unreadable="$(docker exec -u shiny "$CONTAINER_NAME" sh -c \
+    'timeout 20 find "$1" -maxdepth 2 \( ! -readable -o -type d ! -executable \) -print 2>/dev/null | head -n 1' \
+    sh "$MOUNT_TARGET" 2>/dev/null)" || true
+  if [[ -n "$unreadable" ]]; then
+    echo >&2
+    echo "Warning: the app isn't allowed to read ${host_path}${unreadable#"$MOUNT_TARGET"}" >&2
+    echo "Its permissions are private to your account, and the app runs as a different user." >&2
+    echo "To let it read your data folder, run:" >&2
+    echo "  chmod -R o+rX '$host_path'" >&2
+    echo >&2
+  elif code_writes_files \
+       && ! docker exec -u shiny "$CONTAINER_NAME" test -w "$MOUNT_TARGET" 2>/dev/null; then
+    echo >&2
+    echo "Note: your code saves files, and the app can read your data folder but not save" >&2
+    echo "into it. If it saves there, allow that with:" >&2
+    echo "  chmod -R o+rwX '$host_path'" >&2
+    echo >&2
+  fi
+}
+
 run_smoke_test() {
-  local app_url
+  local app_url code
   app_url="$(app_direct_url)"
   echo "Waiting for the app to respond on ${app_url}..."
   if command -v curl >/dev/null 2>&1; then
     local smoke_test_ok=0 crashed=0 r_failed=0 waited=0
+    local started_at="$SECONDS" next_worker_check=6 next_notice=30
     # The window matches the app's own startup allowance rather than a flat
     # 60s. A geospatial R Shiny worker is given 300s to attach sf/terra/GDAL
     # (shiny-server.conf's app_init_timeout), and a shorter wait here reports
@@ -868,7 +1013,11 @@ run_smoke_test() {
       # on every poll while the app is still starting — dozens of alarming
       # error lines during an ordinary, successful startup. A genuine
       # failure is reported by the branch below, with the container's logs.
-      if curl -fsS -o /dev/null "$app_url" 2>/dev/null; then
+      # Any answer below 500 is a running app: a login page is a 401, and one
+      # with nothing at / is a 404. The time limit is per try — an app that
+      # accepts the connection and never answers must not hold this for ever.
+      code="$(http_code "$app_url" 20)"
+      if http_code_is_alive "$code"; then
         smoke_test_ok=1
         break
       fi
@@ -887,17 +1036,20 @@ run_smoke_test() {
       # so a second identical failure is what separates "this app errors
       # while loading" from a one-off. Checked every 6s to keep the docker
       # exec overhead negligible next to a multi-minute geospatial startup.
-      if [[ "$FRAMEWORK" == "r-shiny" && $((waited % 6)) -eq 0 \
-            && "$(r_worker_failures)" -ge 2 ]] 2>/dev/null; then
-        r_failed=1
-        break
+      if [[ "$FRAMEWORK" == "r-shiny" && "$waited" -ge "$next_worker_check" ]]; then
+        next_worker_check=$((waited + 6))
+        if [[ "$(r_worker_failures)" -ge 2 ]] 2>/dev/null; then
+          r_failed=1
+          break
+        fi
       fi
 
       sleep 2
-      waited=$((waited + 2))
+      waited=$((SECONDS - started_at))
       # Say something periodically: several silent minutes is indistinguishable
       # from a hang, and this tool's audience has no reason to assume otherwise.
-      if [[ $((waited % 30)) -eq 0 ]]; then
+      if [[ "$waited" -ge "$next_notice" ]]; then
+        next_notice=$((waited + 30))
         echo "  still starting (${waited}s of up to ${deadline}s)..."
       fi
     done
@@ -912,8 +1064,8 @@ run_smoke_test() {
         # A read loop, not mapfile: macOS's bash 3.2 has no mapfile.
         local public_arg
         while IFS= read -r public_arg; do public_args+=("$public_arg"); done < <(public_curl_args)
-        if ! curl -fsS -o /dev/null --max-time 10 "${public_args[@]+"${public_args[@]}"}" \
-               "$(public_local_url)" 2>/dev/null; then
+        code="$(http_code "$(public_local_url)" 20 "${public_args[@]+"${public_args[@]}"}")"
+        if ! http_code_is_alive "$code"; then
           echo >&2
           echo "Warning: the app is answering on $app_url, but the nginx proxy in front" >&2
           echo "of it is not serving it at $(public_local_url) — so it isn't reachable from a browser." >&2

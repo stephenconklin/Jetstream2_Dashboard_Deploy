@@ -24,6 +24,11 @@ installs what it finds, and records the result.
 | Rebuild next year | May differ from today's, or fail | Identical |
 | Packages loaded dynamically | Missed — the scan only sees literal `library(x)` calls | Included |
 
+If you later use a new package in your code, a `renv.lock` that was made for
+you is brought up to date when you publish, and the versions already in it
+don't change. One you made yourself is never touched: run `renv::snapshot()`
+again, or the code check will tell you which packages it's missing.
+
 The R version row matters as much as the build time. A lockfile made with
 R 4.5 can pin packages that won't install on R 4.4 at all; with a lockfile,
 the server builds on the same R you used.

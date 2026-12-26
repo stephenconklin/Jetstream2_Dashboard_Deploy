@@ -59,7 +59,10 @@ container_state() {
 # gets its own probe in cmd_health().
 container_responding() {
   command -v curl >/dev/null 2>&1 || return 1
-  curl -fsS -o /dev/null --max-time 5 "$(app_direct_url)" 2>/dev/null
+  local code
+  code="$(http_code "$(app_direct_url)" 5)"
+  # 503 is R's Shiny Server turning a visitor away because it's full.
+  http_code_is_alive "$code" || [[ "$code" == "503" && "$(container_label framework)" == "r-shiny" ]]
 }
 
 # One `dashboard.*` provenance label off the container, or "" when the label
@@ -175,21 +178,6 @@ cmd_status() {
 # happening now. `docker logs` remains the record of what happened earlier.
 # ---------------------------------------------------------------------------
 
-# HTTP status for a URL, or 000 if nothing answered at all. Never fails: the
-# whole point is to report unreachability, not to exit on it.
-#
-# The `|| echo` fallback that would be the obvious way to write this is a
-# trap: on a refused connection curl prints "000" via -w AND exits non-zero,
-# so the fallback appends a second one and the result reads "000000".
-# http_code URL [TIMEOUT [extra curl args...]]
-http_code() {
-  command -v curl >/dev/null 2>&1 || { echo "000"; return 0; }
-  local url="$1" timeout="${2:-8}" code
-  shift; [[ $# -gt 0 ]] && shift
-  code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time "$timeout" "$@" "$url" 2>/dev/null)" || true
-  echo "${code:-000}"
-}
-
 # First non-empty line of a `docker inspect` field, or a caller-supplied
 # default. The plain `cmd || echo default` form is not enough: when the Docker
 # daemon isn't reachable, the client writes an empty line to stdout *and*
@@ -273,15 +261,30 @@ cmd_health() {
   # container, is it running, does the app answer, does the proxy answer, does
   # the proxy reach the app.
   local verdict detail
-  if [[ "$state" == "absent" ]]; then
+  if ! docker info >/dev/null 2>&1; then
+    # Before anything else: with no Docker to ask, "absent" only means
+    # nobody answered.
+    verdict="docker-down"
+    detail="Docker isn't running, or this account can't use it, so the dashboard can't be checked. Try: sudo systemctl restart docker"
+    state="unknown"
+  elif [[ "$state" == "absent" ]]; then
     verdict="not-deployed"
     detail="No dashboard has been published on this instance yet."
+  elif [[ "$state" == "restarting" || ( "$app_code" == "000" && "$restarts" =~ ^[0-9]+$ && "$restarts" -ge 3 ) ]]; then
+    verdict="crash-looping"
+    detail="The app starts, stops with an error, and is started again ($restarts times so far). The reason is in 'manage.sh logs'."
   elif [[ "$state" != "running" ]]; then
     verdict="stopped"
     detail="The container exists but is $state. Start it with: docker start $CONTAINER_NAME"
   elif [[ "$app_code" == "000" ]]; then
     verdict="app-not-responding"
     detail="The container is running but the app inside it isn't answering. Check 'manage.sh logs'."
+  elif [[ "$app_code" == "503" && "$(container_label framework)" == "r-shiny" ]]; then
+    verdict="too-busy"
+    detail="The dashboard has as many visitors as it accepts at once, so new ones are turned away until some leave. Restarting it disconnects everyone."
+  elif [[ "$app_code" -ge 500 ]]; then
+    verdict="app-error"
+    detail="The app answers every visit with an error (HTTP $app_code). The reason is in 'manage.sh logs'."
   elif [[ "$PROXY_ENABLED" -eq 1 && "$nginx_code" != "200" ]]; then
     verdict="proxy-down"
     detail="The app is fine, but nginx isn't serving. Try: sudo nginx -t && sudo systemctl restart nginx"

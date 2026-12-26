@@ -99,6 +99,7 @@ TOOLING_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$TOOLING_DIR/lib/common.sh"
 source "$TOOLING_DIR/lib/detect_framework.sh"
 source "$TOOLING_DIR/lib/check_code.sh"
+source "$TOOLING_DIR/lib/deps.sh"
 source "$TOOLING_DIR/lib/base_image.sh"
 
 DRY_RUN=0
@@ -208,6 +209,11 @@ if [[ "$FRAMEWORK" == "r-shiny" ]]; then
   [[ -f "$PROJECT_DIR/renv.lock" ]] && HAS_RENV_LOCK=1
   DEPS_STATUS="renv.lock $([[ "$HAS_RENV_LOCK" -eq 1 ]] && echo present || echo "absent (will be generated pre-build)")"
   DEPS_STATE="$([[ "$HAS_RENV_LOCK" -eq 1 ]] && echo present || echo will-generate-renv)"
+  check_renv_lock_current
+  if [[ "$RENV_LOCK_REFRESH" -eq 1 ]]; then
+    DEPS_STATUS="renv.lock present, but missing packages the code now uses: $RENV_LOCK_MISSING (will be added pre-build)"
+    DEPS_STATE="will-refresh-renv"
+  fi
 
   if [[ "$USES_GEOSPATIAL" -eq 1 && "$HAS_RENV_LOCK" -eq 0 ]]; then
     echo "Warning: this project uses geospatial packages (sf/terra/raster/...) but has" >&2
@@ -232,6 +238,12 @@ else
   if [[ -f "$PROJECT_DIR/requirements.txt" ]]; then
     DEPS_STATUS="requirements.txt present"
     DEPS_STATE="present"
+    check_uv_requirements_current
+    if [[ "$REQS_REFRESH" -eq 1 ]]; then
+      NEEDS_REQS_FROM_UV=1
+      DEPS_STATUS="requirements.txt present, but uv.lock has changed (will be generated again pre-build)"
+      DEPS_STATE="will-generate-from-uv"
+    fi
   elif [[ -f "$PROJECT_DIR/uv.lock" ]]; then
     NEEDS_REQS_FROM_UV=1
     DEPS_STATUS="requirements.txt absent (will be generated from uv.lock pre-build)"
@@ -254,6 +266,10 @@ HAS_APT_TXT=0
 
 # Sets CODE_NOTES / CODE_NOTE_COUNT. Advisory only; never fails.
 check_project_code
+# The project's own lockfile is never changed, only questioned.
+if [[ "$FRAMEWORK" == "r-shiny" && -n "$RENV_LOCK_MISSING" && "$RENV_LOCK_REFRESH" -eq 0 ]]; then
+  add_code_note "renv.lock: your code uses $RENV_LOCK_MISSING, which renv.lock doesn't list, so it may not be installed. Run renv::snapshot() where the app works and publish again, or delete renv.lock to have a new one made."
+fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   if [[ "$PORCELAIN" -eq 1 ]]; then
@@ -280,6 +296,18 @@ if [[ "$ENTRY_STATE" == "ambiguous" ]]; then
   echo "More than one file in $PROJECT_DIR could be the dashboard:" >&2
   printf '%s\n' "$ENTRY_CANDIDATES" | sed 's/^/  /' >&2
   echo "Set ENTRY_FILE=<one of the above> to say which one to publish, and re-run." >&2
+  exit 1
+fi
+
+INTERNAL_PORT="${CONTAINER_PORT:-$(container_port_for_framework "$FRAMEWORK")}"
+if [[ ! "$INTERNAL_PORT" =~ ^[1-9][0-9]{0,4}$ || "$INTERNAL_PORT" -gt 65535 ]]; then
+  echo "CONTAINER_PORT='$INTERNAL_PORT' isn't a port number (1 to 65535)." >&2
+  exit 1
+fi
+if [[ "$FRAMEWORK" == "r-shiny" && "$INTERNAL_PORT" != "3838" ]]; then
+  echo "An R Shiny dashboard always uses port 3838 inside its container, so" >&2
+  echo "CONTAINER_PORT (App's internal port, in the app) can't be $INTERNAL_PORT. Clear it and" >&2
+  echo "publish again. It doesn't affect the address visitors use." >&2
   exit 1
 fi
 
@@ -314,13 +342,13 @@ case "$FRAMEWORK" in
     SUPPORT_FILES=(apt_retry.sh install_deps.R shiny-server.conf)
     ;;
   dash|python-shiny)
-    SUPPORT_FILES=(apt_retry.sh)
+    SUPPORT_FILES=(apt_retry.sh pip_install.sh)
     if [[ -n "$ENTRY_FILE" ]]; then
       EXTRA_BUILD_ARGS+=(--build-arg "ENTRY_MODULE=${ENTRY_FILE%.py}")
     fi
     ;;
   streamlit)
-    SUPPORT_FILES=(apt_retry.sh)
+    SUPPORT_FILES=(apt_retry.sh pip_install.sh)
     if [[ -n "$ENTRY_FILE" ]]; then
       EXTRA_BUILD_ARGS+=(--build-arg "ENTRY_MODULE=$ENTRY_FILE")
     fi
@@ -363,14 +391,14 @@ fi
 
 resolve_build_platform
 
-if [[ "$FRAMEWORK" == "r-shiny" && "$HAS_RENV_LOCK" -eq 0 ]]; then
+if [[ "$FRAMEWORK" == "r-shiny" && ( "$HAS_RENV_LOCK" -eq 0 || "$RENV_LOCK_REFRESH" -eq 1 ) ]]; then
   generate_renv_lock
 fi
 
 build_image
 
-INTERNAL_PORT="${CONTAINER_PORT:-$(container_port_for_framework "$FRAMEWORK")}"
 MOUNT_TARGET="$(container_data_mount_target_for_framework "$FRAMEWORK" "$DATA_SUBDIR")"
 
 run_container
+check_r_data_access
 run_smoke_test

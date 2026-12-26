@@ -153,6 +153,18 @@ missing the important entries.
 
 ---
 
+### `cannot open file` or `Permission denied`, for a file that's there (R)
+
+An R dashboard runs as its own user, not as you, so it can only read a data
+folder that is open to everyone on the server. The publish log says so, with
+the command that fixes it, which you can paste into a terminal:
+
+```bash
+chmod -R o+rX /media/volume/your-volume/your-data
+```
+
+An app that also **saves** files into that folder needs `o+rwX` instead.
+
 ## The build fails
 
 **Read the last 20 lines of the Progress pane.** Everything above is normal
@@ -239,15 +251,16 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
 ??? failure "After a reboot"
 
-    **The volume didn't remount.** By far the most likely cause. Your dashboard
-    restarted, found an empty data folder, and failed.
+    **The volume didn't remount.** By far the most likely cause. Without its
+    data folder your dashboard can't start, so the Manage tab says it's
+    stopped. (It may instead have started with an empty data folder.)
 
     1. Check the volume in Exosphere is **In use**
     2. Application → tab 2 → is the volume in the list with its free space?
     3. If a **Make this permanent** button is offered, press it — that's the
        fix that stops this recurring. See
        [Make it survive a reboot](../part3-deploy/step2-your-data.md#make-it-survive-a-reboot)
-    4. Manage tab → **Restart**
+    4. Manage tab → **Restart** (or **Start**)
 
 ??? failure "It got slow, or stopped responding"
 

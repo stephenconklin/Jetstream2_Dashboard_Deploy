@@ -285,6 +285,8 @@ fi
 PROXY_STATE_FILE="$PROXY_ENV_FILE"
 VNC_FIREWALL_BIN="/usr/local/libexec/dashboard-deploy-vnc-firewall.sh"
 VNC_FIREWALL_UNIT="dashboard-deploy-vnc-firewall.service"
+VOLUME_WAIT_BIN="/usr/local/libexec/dashboard-deploy-wait-for-volumes.sh"
+VOLUME_WAIT_CONF="/etc/systemd/system/docker.service.d/dashboard-deploy-volumes.conf"
 NGINX_SITE="/etc/nginx/sites-available/dashboard"
 NGINX_TLS_SNIPPET="/etc/nginx/snippets/dashboard-tls.conf"
 MAINTENANCE_ROOT="/var/www/dashboard-deploy"
@@ -625,6 +627,11 @@ if [[ "$MODE" == "check" ]]; then
     ok "desktop VNC ports closed to the internet (only this host and Docker)"
   elif ss -tln 2>/dev/null | grep -qE '0\.0\.0\.0:59(0[0-9]|10) '; then
     warn "a VNC port is listening on every address with nothing restricting it — re-run bootstrap.sh"
+  fi
+  if [[ -x "$VOLUME_WAIT_BIN" && -f "$VOLUME_WAIT_CONF" ]]; then
+    ok "Docker waits for storage volumes at boot"
+  else
+    warn "Docker doesn't wait for storage volumes at boot — re-run bootstrap.sh"
   fi
   echo "    ---  swap: $(swapon --show=SIZE --noheadings 2>/dev/null | tr '\n' ' ' || echo none)"
   echo "    ---  root disk: $(df -h / | awk 'NR==2{print $5" used, "$4" free"}')"
@@ -1176,6 +1183,23 @@ UNIT
     warn "couldn't apply the VNC port rules — see: systemctl status $VNC_FIREWALL_UNIT"
   fi
 fi
+
+# ---------------------------------------------------------------------------
+# Docker waits at boot for the volumes its containers use — see
+# lib/wait_for_volumes.sh for why. Takes effect at the next boot, so Docker
+# isn't restarted here. The leading "-" means a failure is ignored: nothing
+# about a volume may stop Docker from starting.
+# ---------------------------------------------------------------------------
+step "Storage volumes at boot"
+install -D -m 0755 -o root -g root "$SCRIPT_DIR/lib/wait_for_volumes.sh" "$VOLUME_WAIT_BIN"
+install -d -m 0755 "$(dirname "$VOLUME_WAIT_CONF")"
+cat > "$VOLUME_WAIT_CONF" <<CONF
+# Written by bootstrap.sh (Jetstream2 Dashboard Deploy).
+[Service]
+ExecStartPre=-$VOLUME_WAIT_BIN
+CONF
+systemctl daemon-reload
+ok "at boot, Docker waits (45s at most) for the volumes your dashboard uses"
 
 # The researcher image keeps a root-owned copy of this, which the desktop app
 # prefers over the checkout's, so refresh it or fixes there never take effect.

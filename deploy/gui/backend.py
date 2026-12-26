@@ -159,7 +159,7 @@ class ProjectInfo:
     @property
     def expect_slow_build(self) -> bool:
         """R projects without a lockfile install their deps twice."""
-        return self.deps_state == "will-generate-renv"
+        return self.deps_state in ("will-generate-renv", "will-refresh-renv")
 
 
 _TRUTHY = {"1", "true", "yes"}
@@ -450,7 +450,11 @@ HEALTH_HEADLINES = {
     "ok": "Everything is working.",
     "not-deployed": "Nothing is published yet.",
     "stopped": "Your dashboard is stopped.",
+    "docker-down": "Docker, which runs your dashboard, isn't answering.",
+    "crash-looping": "Your dashboard keeps stopping with an error.",
     "app-not-responding": "Your dashboard isn't answering.",
+    "app-error": "Your dashboard is running, but every visit gets an error.",
+    "too-busy": "Your dashboard is full.",
     "proxy-down": "The web server in front of your dashboard is down.",
     "proxy-cannot-reach-app": "The web server can't reach your dashboard.",
     "unhealthy": "Your dashboard is answering, but something is wrong with it.",

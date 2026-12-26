@@ -34,12 +34,13 @@ add_code_note() {
 
 # Code files worth reading: R, R Markdown and Python, a few levels deep (R
 # apps commonly keep modules in R/), skipping folders that hold no code of
-# the project's own and can be huge — a data/ folder especially.
+# the project's own and can be huge — a data/ folder especially — and what a
+# zip made on a Mac leaves behind (__MACOSX, ._app.R: not text, despite the name).
 list_code_files() {
   find "$PROJECT_DIR" -maxdepth 3 \
     \( -name .git -o -name renv -o -name data -o -name node_modules \
        -o -name .venv -o -name venv -o -name __pycache__ -o -name .Rproj.user \
-       -o -name rsconnect \) -prune \
+       -o -name rsconnect -o -name __MACOSX -o -name '._*' \) -prune \
     -o -type f \( -name '*.R' -o -name '*.r' -o -name '*.Rmd' -o -name '*.rmd' -o -name '*.py' \) \
     -print 2>/dev/null | sort || true
 }
@@ -70,7 +71,18 @@ strip_code_comments() {
 
 # Prints "line:text" for lines whose code (comments removed) matches an ERE.
 grep_code_lines() {
-  strip_code_comments "$2" | grep -E "^[0-9]+:.*($1)" || true
+  strip_code_comments "$2" | grep -aE "^[0-9]+:.*($1)" || true
+}
+
+# Whether R code looks like it saves files. Only decides whether a note about
+# folder permissions is worth printing.
+code_writes_files() {
+  local file
+  while IFS= read -r file; do
+    [[ -n "$file" ]] || continue
+    [[ -n "$(grep_code_lines '(write[._][A-Za-z0-9_.]+|fwrite|saveRDS|save|sink|ggsave|st_write|writeRaster|writeLines|dbConnect|file\.create|dir\.create|download\.file)[[:space:]]*\(' "$file")" ]] && return 0
+  done < <(list_code_files)
+  return 1
 }
 
 # A path on someone's own computer, or anywhere the container can't see: a

@@ -137,6 +137,7 @@ setting made for one dashboard never carries over to the next.
     the defaults are correct (3838 R Shiny, 8050 Dash, 8000 Python Shiny, 8501
     Streamlit) unless your code hardcodes something different, which
     [it shouldn't](../part2-prepare/entry-point.md#your-app-must-listen-on-all-interfaces-not-just-localhost).
+    R Shiny always uses 3838, so for an R dashboard leave this empty.
 
 **Base image**
 :   The starting environment your dashboard is built on top of. Usually

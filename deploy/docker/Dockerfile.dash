@@ -29,27 +29,18 @@ RUN apt_retry.sh git build-essential && rm -rf /var/lib/apt/lists/*
 COPY app/apt.txt /tmp/apt.txt
 RUN apt_retry.sh --from-file /tmp/apt.txt && rm -rf /var/lib/apt/lists/*
 
-# Old exact-pinned requirements.txt files (e.g. a `pip freeze` from a few
-# years back) often carry sdists whose setup.py assumes `pkg_resources` is
-# importable — setuptools dropped it in 81.0 (2025-06). pip's build
-# isolation always fetches the latest setuptools for such builds regardless
-# of what's pinned in the project's own requirements.txt, so constrain it
-# below that cutoff to keep old sdists buildable.
-RUN printf 'setuptools<81\n' > /tmp/build-constraints.txt
-ENV PIP_CONSTRAINT=/tmp/build-constraints.txt
-
 # Deps installed before the rest of the app is copied in, so this layer is
 # cached across rebuilds that only change app code, not dependencies.
-COPY app/requirements.txt .
+# deps/ is requirements.txt plus any project files it refers to: see
+# prepare_python_deps() in deploy/lib/common.sh. How pip is run, and why, is
+# in pip_install.sh.
+COPY pip_install.sh /usr/local/bin/pip_install.sh
+COPY deps/ .
 # gunicorn is force-installed regardless of requirements.txt: Dash's own dev
 # server (app.run_server()) isn't production-grade, and `gunicorn
 # app:server` is the standard way to serve a Dash app's underlying Flask
 # `server` object in production.
-RUN pip install --no-cache-dir -r requirements.txt gunicorn
-
-# Build-time only: unset so a runtime `pip install` inside the container
-# isn't silently constrained by a build workaround.
-ENV PIP_CONSTRAINT=
+RUN sh /usr/local/bin/pip_install.sh gunicorn
 
 COPY app/ .
 RUN rm -f apt.txt
@@ -70,4 +61,8 @@ EXPOSE ${PORT}
 # which does not forward signals — `docker stop`/`docker restart` hung for
 # the full 10s timeout and then SIGKILLed the app, with no chance for a
 # graceful shutdown. `sh -c` still expands the env vars below at runtime.
-CMD ["sh", "-c", "exec gunicorn ${ENTRY_MODULE}:server --bind 0.0.0.0:${PORT}"]
+# Threads, and a long timeout: with gunicorn's defaults one worker answers one
+# request at a time and is killed after 30 seconds, so an app that reads a
+# large file at startup never starts and one slow callback takes the
+# dashboard down for everyone. 300s matches HEALTH_START_PERIOD in proxy.sh.
+CMD ["sh", "-c", "exec gunicorn ${ENTRY_MODULE}:server --bind 0.0.0.0:${PORT} --worker-class gthread --threads 8 --timeout 300"]

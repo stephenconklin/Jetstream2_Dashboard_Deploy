@@ -86,6 +86,24 @@ if (file.exists(lockfile)) {
   lock_packages <- renv::lockfile_read(lockfile)$Packages
   required <- names(lock_packages)
 
+  # Packages present in a different version from the one pinned. The base image
+  # brings many packages of its own and renv undoes a restore that fails part
+  # way, so "is it installed?" says yes for a package that was never restored.
+  # The first copy on the library path is the one R loads. package_version()
+  # treats 1.8-5 and 1.8.5 alike. renv's own version doesn't matter here.
+  wrong_versions <- function() {
+    installed <- installed.packages()
+    installed <- installed[!duplicated(installed[, "Package"]), "Version"]
+    wrong <- character()
+    for (pkg in setdiff(intersect(required, names(installed)), "renv")) {
+      wanted <- lock_packages[[pkg]]$Version
+      if (!is.null(wanted) && package_version(wanted) != package_version(installed[[pkg]])) {
+        wrong <- c(wrong, sprintf("%s %s (got %s)", pkg, wanted, installed[[pkg]]))
+      }
+    }
+    wrong
+  }
+
   # A project-supplied lockfile is restored exactly as written — unlike the
   # no-lockfile branch below, nothing here overrides a version the project
   # explicitly pinned. But if it pins a newer terra than the version known
@@ -111,12 +129,15 @@ if (file.exists(lockfile)) {
     }
   }
 
+  restore_error <- NULL
   for (attempt in seq_len(INSTALL_TRIES)) {
-    tryCatch(
-      renv::restore(project = project_dir, lockfile = lockfile, prompt = FALSE),
-      error = function(e) message("renv::restore() attempt failed: ", conditionMessage(e))
-    )
-    if (length(setdiff(required, rownames(installed.packages()))) == 0) break
+    restore_error <- tryCatch({
+      renv::restore(project = project_dir, lockfile = lockfile, prompt = FALSE)
+      NULL
+    }, error = function(e) conditionMessage(e))
+    if (!is.null(restore_error)) message("renv::restore() attempt failed: ", restore_error)
+    if (length(setdiff(required, rownames(installed.packages()))) == 0 &&
+        length(wrong_versions()) == 0) break
     if (attempt < INSTALL_TRIES) {
       message(sprintf("Some packages still missing after attempt %d/%d — retrying in %ds...",
                        attempt, INSTALL_TRIES, INSTALL_RETRY_WAIT_SEC))
@@ -164,5 +185,15 @@ if (file.exists(lockfile)) {
 # broken image. Fail loudly instead so the build itself fails.
 missing <- setdiff(required, rownames(installed.packages()))
 if (length(missing) > 0) {
+  # renv undoes the whole restore when one package fails, so nearly all of them
+  # are missing by now. What it stopped on is the useful part.
+  if (file.exists(lockfile) && !is.null(restore_error)) {
+    stop("Failed to install required package(s) from renv.lock: ", restore_error)
+  }
   stop("Failed to install required package(s): ", paste(missing, collapse = ", "))
+}
+if (file.exists(lockfile) && length(wrong <- wrong_versions()) > 0) {
+  stop("renv.lock asks for versions that couldn't be installed: ", paste(wrong, collapse = ", "),
+       ". The messages above say why. Either change those versions in renv.lock, or delete ",
+       "renv.lock to have a new one made with versions that install.")
 }

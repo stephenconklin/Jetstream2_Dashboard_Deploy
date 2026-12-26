@@ -1246,6 +1246,11 @@ class DeployTab(ttk.Frame):
                 "listing the Python packages it uses. Create one in the "
                 "environment where the app already works, with:\n"
                 "    pip freeze > requirements.txt")
+        elif info.deps_state == "will-refresh-renv":
+            lines.append(
+                "\nYour code uses R packages that weren't there last time, so "
+                "they will be added to renv.lock first. This publish takes "
+                "longer; the versions already recorded don't change.")
         elif info.expect_slow_build:
             lines.append(
                 "\nThis project has no renv.lock, so its R packages will be "

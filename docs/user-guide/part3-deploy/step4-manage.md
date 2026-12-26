@@ -39,6 +39,10 @@ nobody is looking at.)
 | **Everything is working.** | Working | Nothing |
 | **Nothing is published yet.** | No dashboard exists on this instance | Steps 1–3 |
 | **Your dashboard is stopped.** | It exists but isn't running — and stays stopped, including through a reboot | **Start** |
+| **Docker, which runs your dashboard, isn't answering.** | The program that runs dashboards has stopped | Restart the instance from Exosphere |
+| **Your dashboard keeps stopping with an error.** | Your app starts, fails, and is started again | Read the log below; the error is near the end |
+| **Your dashboard is running, but every visit gets an error.** | Your app answers with an error page | Read the log below |
+| **Your dashboard is full.** | R Shiny only: 250 people are using it at once, so new visitors are turned away | Wait, or ask some to leave. **Restart** disconnects everyone |
 | **Your dashboard isn't answering.** | The container is running but your app inside it is silent | Read the log below |
 | **The web server in front of your dashboard is down.** | Your app is fine; nginx in front of it isn't | [Troubleshooting](../help/troubleshooting.md#nginx-problems) |
 | **The web server can't reach your dashboard.** | Both are running but not talking | [Troubleshooting](../help/troubleshooting.md#nginx-problems) |
