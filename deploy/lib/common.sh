@@ -110,8 +110,11 @@ measure_project_size() {
   local kb sub
   APP_FOLDER_KB="$( (du -sk "$PROJECT_DIR" 2>/dev/null || true) | awk 'NR==1 {print $1+0}')"
   APP_FOLDER_KB="${APP_FOLDER_KB:-0}"
+  # An R app in a subfolder may keep its package library beside it.
+  local app_lib="renv/library/none"
+  [[ "${ENTRY_FILE:-}" == */* ]] && app_lib="${ENTRY_FILE%/*}/renv/library"
   for sub in .git .venv venv node_modules __pycache__ .Rproj.user rsconnect \
-             renv/library renv/staging .RData; do
+             renv/library renv/staging .RData "$app_lib"; do
     [[ -e "$PROJECT_DIR/$sub" ]] || continue
     kb="$( (du -sk "$PROJECT_DIR/$sub" 2>/dev/null || true) | awk 'NR==1 {print $1+0}')"
     APP_FOLDER_KB=$(( APP_FOLDER_KB - ${kb:-0} ))
@@ -160,9 +163,11 @@ print_dry_run_summary() {
   echo "Entry point:     $ENTRY_POINT_DESC"
   if [[ "$ENTRY_STATE" == "ambiguous" ]]; then
     echo "                 (a deploy will stop until ENTRY_FILE names one of these)"
+  elif [[ "$FRAMEWORK" == "r-shiny" && "$R_ENTRY_KIND" == "rmd" ]]; then
+    :   # R Markdown opens it by itself
   elif [[ "$FRAMEWORK" == "r-shiny" && "$ENTRY_FILE" == */* ]]; then
     echo "                 (in a subfolder — the build adds a top-level app.R that runs it)"
-  elif [[ "$FRAMEWORK" == "r-shiny" && -n "$ENTRY_FILE" && "$ENTRY_FILE" != "app.R" ]]; then
+  elif [[ "$FRAMEWORK" == "r-shiny" && "$R_ENTRY_KIND" == "file" && "$ENTRY_FILE" != "app.R" ]]; then
     echo "                 (not named app.R — the build adds an app.R that runs it)"
   fi
   echo "Base image:      $BASE_IMAGE"
@@ -355,7 +360,7 @@ generate_renv_lock() {
   if [[ "${RENV_LOCK_REFRESH:-0}" -eq 1 ]]; then
     echo "Your code now uses R packages renv.lock doesn't list ($RENV_LOCK_MISSING) — adding" >&2
     echo "them before the build. The versions already recorded are kept." >&2
-    previous_args=(/app/renv.lock)
+    previous_args=("/app${RENV_LOCK_PATH#"$PROJECT_DIR"}")
   else
     echo "No renv.lock found — generating one against $BASE_IMAGE before the build..." >&2
   fi
@@ -403,7 +408,7 @@ generate_renv_lock() {
   stamp_renv_lock "$GENERATED_DIR/renv.lock"
   rm -rf "$GENERATED_DIR"
   GENERATED_DIR=""
-  echo "renv.lock generated at $PROJECT_DIR/renv.lock" >&2
+  echo "renv.lock generated at $RENV_LOCK_PATH" >&2
 
   # This preflight tag is scaffolding, not something to keep — untag it so
   # it doesn't accumulate one stale image per R project deployed. The
@@ -483,14 +488,28 @@ generate_requirements_from_uv() {
 #
 # 3. A server.R beside the chosen main file is left out. Shiny looks for
 #    server.R before app.R, so one left over from an earlier version of the
-#    app would be published instead of the file the researcher chose. Kept,
-#    with a note, when other code mentions it by name (source("server.R")).
+#    app would be published instead of the file the researcher chose. When
+#    other code loads it by name (source("server.R")) it has to stay, so the
+#    app is started from a folder of its own instead: dashboard-start/ holds
+#    nothing but an app.R that runs the real one, and shiny-server.conf points
+#    there.
+#    shinyAppFile() runs a file from that file's folder, so nothing changes
+#    for the app itself.
 #
-# Reads FRAMEWORK, ENTRY_FILE from the caller.
+# 4. With several R Markdown documents, R Markdown opens index.Rmd, or the
+#    first Shiny one by name. When that isn't the one chosen, the chosen one
+#    is copied to index.Rmd and any index it had is set aside.
+#
+# Reads FRAMEWORK, ENTRY_FILE, R_ENTRY_KIND, RENV_LOCK_PATH from the caller.
 prepare_r_build_copy() {
-  local app_dir="$1" server_file code_file mentioned=0
+  local app_dir="$1" server_file code_file mentioned=0 start_folder=0 r_name
 
-  if [[ -n "${ENTRY_FILE:-}" ]]; then
+  # Where the Dockerfile looks for it, whichever folder it was found in.
+  [[ -f "$RENV_LOCK_PATH" && ! -f "$app_dir/renv.lock" ]] && cp "$RENV_LOCK_PATH" "$app_dir/renv.lock"
+
+  if [[ "$R_ENTRY_KIND" == "rmd" ]]; then
+    prepare_rmd_build_copy "$app_dir"
+  elif [[ "$R_ENTRY_KIND" == "file" || "$ENTRY_FILE" == */* ]]; then
     server_file="$(find "$app_dir" -maxdepth 1 -type f -iname 'server.R' | head -1)"
     if [[ -n "$server_file" ]]; then
       while IFS= read -r code_file; do
@@ -502,21 +521,23 @@ prepare_r_build_copy() {
         echo "Left ${server_file##*/} out of the build: Shiny would run it instead of $ENTRY_FILE." >&2
         echo "Your own copy is unchanged." >&2
       else
-        echo "Warning: Shiny runs ${server_file##*/} in preference to $ENTRY_FILE whenever both are in the" >&2
-        echo "folder. It was kept because your code loads it by name; if the wrong app appears," >&2
-        echo "rename it (and that line), and publish again." >&2
+        start_folder=1
       fi
     fi
   fi
 
-  if [[ -n "${ENTRY_FILE:-}" && "$ENTRY_FILE" != "app.R" ]]; then
+  if [[ "$R_ENTRY_KIND" == "file" && "$ENTRY_FILE" != "app.R" ]] \
+     || [[ "$R_ENTRY_KIND" == "pair" && "$ENTRY_FILE" == */* ]]; then
+    r_name="$ENTRY_FILE"
+    [[ "$R_ENTRY_KIND" == "pair" ]] && r_name="${ENTRY_FILE%/*}"
     # Escaped for an R double-quoted string literal.
-    local r_name
-    r_name="$(printf '%s' "$ENTRY_FILE" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+    r_name="$(printf '%s' "$r_name" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
     {
       echo "# Added by Jetstream2 Dashboard Deploy: Shiny Server runs app.R, and"
       echo "# this project's main file is $ENTRY_FILE. Not part of your project."
-      if file_calls_shiny_app "$app_dir/$ENTRY_FILE"; then
+      if [[ "$R_ENTRY_KIND" == "pair" ]]; then
+        echo "shiny::shinyAppDir(\"$r_name\")"
+      elif file_calls_shiny_app "$app_dir/$ENTRY_FILE"; then
         echo "shiny::shinyAppFile(\"$r_name\")"
       else
         echo "source(\"$r_name\", local = TRUE)"
@@ -524,6 +545,23 @@ prepare_r_build_copy() {
       fi
     } > "$app_dir/app.R"
     echo "Main file is $ENTRY_FILE — added an app.R to the build that runs it." >&2
+  fi
+
+  if [[ "$start_folder" -eq 1 ]]; then
+    mkdir -p "$app_dir/dashboard-start"
+    {
+      echo "# Added by Jetstream2 Dashboard Deploy: Shiny would run server.R instead"
+      echo "# of app.R if it started in the folder that has both."
+      echo 'shiny::shinyAppFile("/srv/shiny-server/app.R")'
+    } > "$app_dir/dashboard-start/app.R"
+    # R reads these from the folder it starts in.
+    [[ -f "$app_dir/.Renviron" ]] && cp "$app_dir/.Renviron" "$app_dir/dashboard-start/"
+    if [[ -f "$app_dir/.Rprofile" ]]; then
+      echo 'local({ here <- setwd("/srv/shiny-server"); on.exit(setwd(here)); source(".Rprofile") })' \
+        > "$app_dir/dashboard-start/.Rprofile"
+    fi
+    sed -i.orig 's|^\( *app_dir /srv/shiny-server\);|\1/dashboard-start;|' "${app_dir%/*}/shiny-server.conf"
+    rm -f "${app_dir%/*}/shiny-server.conf.orig"
   fi
 
   if [[ -f "$app_dir/.Rprofile" ]] \
@@ -534,6 +572,23 @@ prepare_r_build_copy() {
     echo "Your .Rprofile activates renv — disabled that line in the build (packages are" >&2
     echo "installed into the image instead). Your own copy is unchanged." >&2
   fi
+}
+
+# Makes R Markdown open the chosen document: see 4 above. It opens the only
+# one there is, or else index.Rmd (or ui.Rmd), or else the first Shiny one by
+# name; names starting with _ don't count.
+prepare_rmd_build_copy() {
+  local app_dir="$1" doc others
+  others="$(find "$app_dir" -maxdepth 1 -type f -iname '*.[rq]md' ! -name '_*' ! -name "$ENTRY_FILE" | sed 's|.*/||')"
+  [[ -n "$others" ]] || return 0
+  case "$ENTRY_FILE" in index.[Rr]md) return 0 ;; esac
+  while IFS= read -r doc; do
+    case "$doc" in
+      [Ii]ndex.*|[Uu][Ii].*) mv "$app_dir/$doc" "$app_dir/_$doc" ;;
+    esac
+  done <<< "$others"
+  cp "$app_dir/$ENTRY_FILE" "$app_dir/index.Rmd"
+  echo "Main document is $ENTRY_FILE — copied to index.Rmd in the build, so it's the one that opens." >&2
 }
 
 # Fills <context>/deps with what `pip install` reads, for the Dockerfiles to
@@ -609,6 +664,8 @@ build_image() {
     # Linux equivalents into the image instead.
     --exclude=./renv/library
     --exclude=./renv/staging
+    "--exclude=./*/renv/library"
+    "--exclude=./*/renv/staging"
   )
   # Mounted from DATA_DIR at run time, so the project's own copy (if any)
   # stays out of the image.
@@ -648,8 +705,8 @@ build_image() {
 app/.RData
 app/.Rhistory
 app/rsconnect
-app/renv/library
-app/renv/staging
+**/renv/library
+**/renv/staging
 DOCKERIGNORE
 
   local target_args=()

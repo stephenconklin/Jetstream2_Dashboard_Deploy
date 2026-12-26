@@ -171,8 +171,9 @@ reveals the second.
     The simplest way is to record the Python your project was written for, so
     it's used automatically: a file named `.python-version` next to your code
     containing just the version, such as `3.7`. pyenv and uv create this file
-    for you. A `runtime.txt` (`python-3.7.17`) works too, as does a
-    `requires-python` range in `pyproject.toml` that rules out the default.
+    for you. A `runtime.txt` (`python-3.7.17`) works too, as do the
+    Python versions in `pyproject.toml` (`requires-python` or Poetry's
+    `python =`), a `Pipfile` or a conda `environment.yml`.
     The dry run and the **Publish** tab both say which Python was chosen and
     why.
 

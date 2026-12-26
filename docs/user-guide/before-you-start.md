@@ -62,15 +62,16 @@ reading your code, so you don't have to tell it.
 
 -   **Plotly Dash**
 
-    An `app.py` that does `import dash` and exposes `server = app.server`.
+    A `.py` file that does `import dash` and creates the app, `Dash(...)`.
 
 -   **Python Shiny**
 
-    An `app.py` with `from shiny import App` and a top-level `app = App(...)`.
+    A `.py` file with a top-level `app = App(...)`, or a Shiny Express app
+    (`from shiny.express import ...`).
 
 -   **Streamlit**
 
-    A `streamlit_app.py` or `app.py` that does `import streamlit`.
+    A `.py` file that does `import streamlit`.
 
 </div>
 

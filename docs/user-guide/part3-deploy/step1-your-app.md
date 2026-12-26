@@ -131,12 +131,15 @@ the one you press **Run App** on. It **doesn't need any particular name**:
   file is added to the published copy. Nothing in your folder changes.
 - **Several likely files:** nothing is picked, and **Publish** stays disabled
   until you choose one from the dropdown. Old versions are the usual cause
-  (`app_v2.R`, `app_old.R`).
+  (`app_v2.R`, `app_old.R`), or a folder with both an R and a Python app.
 - **The wrong file was picked:** choose a different one from the dropdown, or
-  use **Choose another file…** to pick any `.R` or `.py` file in the folder.
+  use **Choose another file…** to pick any `.R`, `.Rmd` or `.py` file in the
+  folder.
 
 R Shiny files that *build* `ui` and `server` but never call `shinyApp()` can
 be chosen too. The published copy finishes the job for you.
+
+A `ui.R` and `server.R` pair is listed as `server.R`. Both are published.
 
 ### If it isn't recognised
 
@@ -171,6 +174,10 @@ on a server, a box appears listing each case with its file and line number:
 | calls `runApp()` | The server starts your app itself. A second `runApp()` stops it from ever finishing starting up |
 | reads `"stations.csv"`, but the file is called `"Stations.csv"` | Mac and Windows ignore capital letters in file names. The server doesn't |
 | reads a file that isn't in your app folder | It won't be on the server either, unless it's in your data folder (step 2). If the note says there's one elsewhere in your project, write the path it suggests |
+| only calls `shinyApp()` inside `if (interactive())` | That's never true on the server, so the dashboard wouldn't appear |
+| `requirements.txt` doesn't list `streamlit` (or `dash`, or `shiny`) | The dashboard is built with it, so it can't start |
+| packages "point at a file on the computer the list was made on" | Common in lists made with conda. The note gives the command that makes a list without them |
+| `requirements.txt` lists `pywin32` | It only exists for Windows, so installing the packages would fail |
 
 These are **advice, not errors**. They never stop you publishing, and an
 occasional one may not apply (a line in a data-preparation script the
@@ -195,6 +202,10 @@ likely to see:
 ??? failure "“Couldn't find a dashboard's main file”"
 
     Nothing in the folder looks like a dashboard to the automatic check.
+    When the reason shows, the message gives it: a Python app in a subfolder,
+    a Quarto document, or an app made with something this tool can't publish,
+    such as Flask or Gradio.
+
     If the folder does contain `.R` or `.py` files, the application offers to
     let you **choose the main file yourself** — say yes and pick the file you
     run to start your dashboard.
@@ -217,16 +228,10 @@ likely to see:
     always runs first. Choose `app.R`, or rename it (to `old_app.R`, say) so
     the file you chose is the one that runs.
 
-??? failure "“Multiple framework signals detected” — Python files for different frameworks"
+??? failure "“…looks like more than one kind of dashboard”"
 
-    The error names each file and the framework signal it found in each —
-    say, a Dash `app.py` next to an old Streamlit script. Almost always a
-    leftover from an earlier version.
-
-    Say yes when the application offers to let you choose the main file, and
-    pick the right one. Or delete or rename the one you don't want deployed
-    and select the folder again. Renaming to
-    `old_app.py.bak` is enough.
+    One Python file both creates a Dash app and imports Streamlit, say. In the
+    **Not recognised?** box, choose the kind it is and click **Try again**.
 
 ??? failure "“no requirements.txt was found”"
 

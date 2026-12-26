@@ -16,7 +16,6 @@ Work down it. Every item is something that has cost somebody a failed build.
       for R one folder down (`app/app.R`). Any name is fine
       (`water_quality.R` works as well as `app.R`), and so are
       `ui.R`+`server.R` or an `.Rmd` with `runtime: shiny` at the top level.
-- [ ] **Dash only:** `app.py` contains `server = app.server`.
 - [ ] **No leftover app files** from an earlier version. They won't break
       anything, but you'll be asked which file is the real one.
 - [ ] **No absolute paths** — see

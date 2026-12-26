@@ -48,15 +48,16 @@
 #                main file needn't be called app.R, and may be one folder down
 #                or deeper (ENTRY_FILE=app/app.R): the build adds a top-level
 #                app.R that runs it. Python main files must be at the top.
-#                Required when several files could be the app.
+#                Either half of a ui.R/server.R pair, or a Shiny .Rmd, can
+#                be named too. Required when several files could be the app.
 #   BASE_IMAGE - override the base image. If unset (see lib/base_image.sh):
 #                - R Shiny: the R version recorded in renv.lock, or 4.4.1
-#                  without one — on rocker/geospatial if the project's
-#                  .R/.Rmd files use sf/terra/raster/stars/rgdal/rgeos,
-#                  otherwise rocker/r-ver (bare R).
+#                  without one — on rocker/geospatial if the project
+#                  uses mapping packages (sf, terra, tmap and others that
+#                  need GDAL/GEOS/PROJ), otherwise rocker/r-ver (bare R).
 #                - Dash/Python Shiny/Streamlit: the Python version from
-#                  .python-version, runtime.txt, or requires-python in
-#                  pyproject.toml/uv.lock; otherwise python:3.11-slim.
+#                  .python-version, runtime.txt, pyproject.toml, uv.lock,
+#                  Pipfile or environment.yml; otherwise python:3.11-slim.
 #   BUILD_PLATFORM - override the `docker build --platform` target. Normally
 #                unset: the 3 Python frameworks build natively on any
 #                architecture, and R Shiny auto-selects linux/amd64 when the
@@ -128,6 +129,14 @@ PROJECT_DIR="${POSITIONAL[0]:-$TOOLING_DIR/app}"
 while [[ "$PROJECT_DIR" == */ && "$PROJECT_DIR" != / ]]; do
   PROJECT_DIR="${PROJECT_DIR%/}"
 done
+if [[ -f "$PROJECT_DIR" ]]; then
+  echo "$PROJECT_DIR is a file. Give the folder it's in, and name the file with" >&2
+  echo "ENTRY_FILE=${PROJECT_DIR##*/} if it's the dashboard's main file." >&2
+  exit 1
+elif [[ ! -d "$PROJECT_DIR" ]]; then
+  echo "There's no folder at $PROJECT_DIR. Check the spelling, including capital letters." >&2
+  exit 1
+fi
 IMAGE_NAME="${POSITIONAL[1]:-dashboard-app}"
 CONTAINER_NAME="$IMAGE_NAME"
 
@@ -169,6 +178,8 @@ ENTRY_POINT_DESC=""
 
 # Sets FRAMEWORK, ENTRY_POINT_DESC, ENTRY_FILE, ENTRY_STATE, ENTRY_CANDIDATES.
 detect_framework
+# Sets RENV_LOCK_PATH.
+find_renv_lock
 
 # Reading the proxy state file is a read, so this belongs above the dry-run
 # gate — and it has to be, since --dry-run reports where the app would be
@@ -206,7 +217,7 @@ if [[ "$FRAMEWORK" == "r-shiny" ]]; then
   fi
 
   HAS_RENV_LOCK=0
-  [[ -f "$PROJECT_DIR/renv.lock" ]] && HAS_RENV_LOCK=1
+  [[ -f "$RENV_LOCK_PATH" ]] && HAS_RENV_LOCK=1
   DEPS_STATUS="renv.lock $([[ "$HAS_RENV_LOCK" -eq 1 ]] && echo present || echo "absent (will be generated pre-build)")"
   DEPS_STATE="$([[ "$HAS_RENV_LOCK" -eq 1 ]] && echo present || echo will-generate-renv)"
   check_renv_lock_current
@@ -343,6 +354,7 @@ case "$FRAMEWORK" in
     ;;
   dash|python-shiny)
     SUPPORT_FILES=(apt_retry.sh pip_install.sh)
+    [[ "$FRAMEWORK" == "dash" ]] && SUPPORT_FILES+=(dash_server.py)
     if [[ -n "$ENTRY_FILE" ]]; then
       EXTRA_BUILD_ARGS+=(--build-arg "ENTRY_MODULE=${ENTRY_FILE%.py}")
     fi
@@ -393,6 +405,7 @@ resolve_build_platform
 
 if [[ "$FRAMEWORK" == "r-shiny" && ( "$HAS_RENV_LOCK" -eq 0 || "$RENV_LOCK_REFRESH" -eq 1 ) ]]; then
   generate_renv_lock
+  switch_to_geospatial_if_locked
 fi
 
 build_image

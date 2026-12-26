@@ -14,7 +14,7 @@
 #
 # Sets BASE_IMAGE, plus for the dry-run summary and --porcelain:
 #   BASE_IMAGE_SOURCE - override | renv-lock | python-version | runtime-txt |
-#                       requires-python | default
+#                       requires-python | poetry | pipfile | conda | default
 #   LANG_VERSION      - the R/Python version the project asked for, or empty
 #   BASE_IMAGE_NOTE   - a sentence saying why, or empty
 
@@ -54,7 +54,7 @@ renv_lock_r_version() {
   ' "$1" 2>/dev/null || true
 }
 
-# Reads PROJECT_DIR, USES_GEOSPATIAL, and BASE_IMAGE if the caller set one.
+# Reads RENV_LOCK_PATH, USES_GEOSPATIAL, and BASE_IMAGE if the caller set one.
 pick_r_base_image() {
   local flavor="r-ver"
   [[ "${USES_GEOSPATIAL:-0}" -eq 1 ]] && flavor="geospatial"
@@ -65,7 +65,7 @@ pick_r_base_image() {
   fi
 
   local lock_version=""
-  [[ -f "$PROJECT_DIR/renv.lock" ]] && lock_version="$(renv_lock_r_version "$PROJECT_DIR/renv.lock")"
+  [[ -f "$RENV_LOCK_PATH" ]] && lock_version="$(renv_lock_r_version "$RENV_LOCK_PATH")"
   LANG_VERSION="$lock_version"
 
   if [[ -n "$lock_version" ]] && ! version_lt "$lock_version" "$MIN_LOCK_R_VERSION"; then
@@ -79,11 +79,25 @@ pick_r_base_image() {
   BASE_IMAGE_SOURCE="default"
   if [[ -n "$lock_version" ]]; then
     BASE_IMAGE_NOTE="renv.lock was made with R $lock_version, older than any image this tool supports — using R $DEFAULT_R_VERSION, so some pinned packages may not install"
-  elif [[ -f "$PROJECT_DIR/renv.lock" ]]; then
+  elif [[ -f "$RENV_LOCK_PATH" ]]; then
     BASE_IMAGE_NOTE="couldn't read an R version from renv.lock — using R $DEFAULT_R_VERSION"
   else
     BASE_IMAGE_NOTE="R $DEFAULT_R_VERSION, the default (no renv.lock yet; the one generated will record it)"
   fi
+}
+
+# Once a renv.lock has been generated, its full package list is known: a
+# mapping library brought in by another package (leaflet brings raster and
+# terra) shows up there and nowhere in the code. Those are installed as
+# ready-made binaries that need the GDAL, GEOS and PROJ libraries to load, so
+# move to the image that has them — the same R on the same Ubuntu, so the
+# versions just recorded still fit. The next publish would choose it anyway.
+switch_to_geospatial_if_locked() {
+  [[ "$USES_GEOSPATIAL" -eq 0 && "$BASE_IMAGE_SOURCE" != "override" ]] || return 0
+  renv_lock_is_geospatial || return 0
+  USES_GEOSPATIAL=1
+  BASE_IMAGE="${BASE_IMAGE/#rocker\/r-ver:/rocker/geospatial:}"
+  echo "The packages your dashboard needs include mapping libraries — using $BASE_IMAGE." >&2
 }
 
 # Whether Python 3.<minor> satisfies one PEP 440 clause such as ">=3.10".
@@ -131,10 +145,38 @@ requires_python_spec() {
   sed -nE 's/^[[:space:]]*requires-python[[:space:]]*=[[:space:]]*["'"'"']([^"'"'"']*)["'"'"'].*/\1/p' "$1" 2>/dev/null | head -n 1 || true
 }
 
+# The python line of a Poetry pyproject.toml, as requires-python would put it:
+# "^3.10" is >=3.10,<4 and "~3.9" or "3.9.*" is 3.9.
+poetry_python_spec() {
+  awk '
+    /^[[:space:]]*\[/ { in_deps = /^[[:space:]]*\[tool\.poetry\.dependencies\]/ }
+    in_deps && /^[[:space:]]*python[[:space:]]*=[[:space:]]*["\047]/ {
+      sub(/^[^"\047]*["\047]/, ""); sub(/["\047].*/, "")
+      n = split($0, part, ","); out = ""
+      for (i = 1; i <= n; i++) {
+        c = part[i]; gsub(/[[:space:]]/, "", c)
+        if (c ~ /^\^3/) c = ">=" substr(c, 2) ",<4.0"
+        else if (c ~ /^~[0-9]/) { c = substr(c, 2); if (match(c, /^3\.[0-9]+/)) c = substr(c, 1, RLENGTH); c = "==" c }
+        else if (c ~ /^3\.[0-9]/) c = "==" c
+        out = out (out == "" ? "" : ",") c
+      }
+      print out; exit
+    }' "$1" 2>/dev/null || true
+}
+
+# The Python line of a conda environment file: "- python=3.9", with or
+# without a channel in front. A single = or == names a version; anything else
+# is a range.
+conda_python_spec() {
+  sed -nE 's/^[[:space:]]*-[[:space:]]*["'"'"']?([A-Za-z0-9_.-]+::)?python[[:space:]]*([=<>!~][^#"'"'"']*).*/\2/p' "$1" 2>/dev/null \
+    | head -n 1 | tr -d '[:space:]' \
+    | sed -E -e 's/^=([0-9])/==\1/' -e 's/^(==3\.[0-9]+(\.[0-9*]+)?)=.*/\1/' || true
+}
+
 # Reads PROJECT_DIR, and BASE_IMAGE if the caller set one. Checked in order
 # of how exactly each file names a version: .python-version (pyenv, uv) and
-# runtime.txt (Heroku-style, python-3.10.12) name one; requires-python names
-# a range, and only moves off the default when the default falls outside it.
+# runtime.txt (Heroku-style, python-3.10.12) name one; the rest name a range,
+# and only move off the default when the default falls outside it.
 pick_python_base_image() {
   if [[ -n "${BASE_IMAGE:-}" ]]; then
     BASE_IMAGE_SOURCE="override"
@@ -163,10 +205,19 @@ pick_python_base_image() {
     fi
   fi
 
-  local spec="" file
-  for file in pyproject.toml uv.lock; do
+  # "$source file": the first that says anything is used.
+  local spec="" file source="" try
+  for try in "requires-python pyproject.toml" "requires-python uv.lock" "poetry pyproject.toml" \
+             "pipfile Pipfile" "conda environment.yml" "conda environment.yaml"; do
+    source="${try%% *}"
+    file="${try#* }"
     [[ -f "$PROJECT_DIR/$file" ]] || continue
-    spec="$(requires_python_spec "$PROJECT_DIR/$file")"
+    case "$source" in
+      requires-python) spec="$(requires_python_spec "$PROJECT_DIR/$file")" ;;
+      poetry)          spec="$(poetry_python_spec "$PROJECT_DIR/$file")" ;;
+      pipfile)         spec="$(sed -nE 's/^[[:space:]]*python_(full_)?version[[:space:]]*=[[:space:]]*["'"'"'](3\.[0-9]+).*/==\2/p' "$PROJECT_DIR/$file" | head -n 1 || true)" ;;
+      conda)           spec="$(conda_python_spec "$PROJECT_DIR/$file")" ;;
+    esac
     [[ -n "$spec" ]] && break
   done
   if [[ -n "$spec" ]]; then
@@ -175,13 +226,17 @@ pick_python_base_image() {
       for minor in "${PYTHON_CANDIDATE_MINORS[@]}"; do
         if python_minor_satisfies_all "$minor" "$spec"; then
           BASE_IMAGE="python:3.$minor-slim"
-          BASE_IMAGE_SOURCE="requires-python"
+          BASE_IMAGE_SOURCE="$source"
           LANG_VERSION="3.$minor"
-          BASE_IMAGE_NOTE="Python $LANG_VERSION, the nearest to the default that $file's requires-python \"$spec\" allows"
+          if [[ "$spec" == "=="* ]]; then
+            BASE_IMAGE_NOTE="Python $LANG_VERSION, from $file"
+          else
+            BASE_IMAGE_NOTE="Python $LANG_VERSION, the nearest to the default that $file's \"$spec\" allows"
+          fi
           return 0
         fi
       done
-      BASE_IMAGE_NOTE="$file's requires-python \"$spec\" rules out every Python this tool knows — using the default"
+      BASE_IMAGE_NOTE="$file's Python version \"$spec\" rules out every Python this tool knows — using the default"
     fi
   fi
 
@@ -201,7 +256,7 @@ pick_python_base_image() {
 # that itself.
 confirm_base_image_published() {
   case "$BASE_IMAGE_SOURCE" in
-    renv-lock|python-version|runtime-txt|requires-python) ;;
+    renv-lock|python-version|runtime-txt|requires-python|poetry|pipfile|conda) ;;
     *) return 0 ;;
   esac
   docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 && return 0

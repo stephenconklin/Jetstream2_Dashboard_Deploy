@@ -30,17 +30,31 @@ sha256_stdin() {
 R_BUNDLED_PACKAGES=" base compiler datasets graphics grDevices grid methods parallel splines stats stats4 tcltk tools utils boot class cluster codetools foreign KernSmooth lattice MASS Matrix mgcv nlme nnet rpart spatial survival renv "
 
 # R packages the code names, one per line: library(x), require(x),
-# requireNamespace("x"), loadNamespace("x") and x::y. A regex, not R's parser,
-# so it only decides whether to look again; renv does the real scan. A line
-# with character.only names a variable, not a package.
+# requireNamespace("x"), loadNamespace("x"), x::y, and every name in a
+# pacman::p_load(...), which may run over several lines. A regex, not R's
+# parser, so it only decides whether to look again; renv does the real scan.
+# A line with character.only names a variable, not a package. $1 is how many
+# folders deep to look (default: as list_code_files).
 scan_r_packages() {
-  local file
+  local file code
   while IFS= read -r file; do
     case "$file" in *.py|"") continue ;; esac
-    strip_code_comments "$file" | sed 's/^[0-9]*://' | grep -av 'character\.only' \
+    code="$(strip_code_comments "$file" | sed 's/^[0-9]*://' | grep -av 'character\.only' || true)"
+    awk '{ all = all " " $0 }
+      END {
+        while (match(all, /p_load(_gh)?[ \t]*\([^()]*/)) {
+          list = substr(all, RSTART, RLENGTH); all = substr(all, RSTART + RLENGTH)
+          sub(/^[^(]*\(/, "", list); n = split(list, name, ",")
+          for (i = 1; i <= n; i++) {
+            gsub(/["\047 \t\r]/, "", name[i]); sub(/^.*\//, "", name[i])
+            if (name[i] ~ /^[A-Za-z][A-Za-z0-9.]*$/) print name[i]
+          }
+        }
+      }' <<< "$code"
+    printf '%s\n' "$code" \
       | { grep -aoE '(library|require|requireNamespace|loadNamespace)\([[:space:]]*["'"'"']?[A-Za-z][A-Za-z0-9.]*["'"'"']?[[:space:]]*[,)]|[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]:::?[A-Za-z._]' || true; } \
       | sed -E -e 's/^[A-Za-z]+\([[:space:]]*["'"'"']?//' -e 's/["'"'"']?[[:space:]]*[,)]$//' -e 's/:::?.$//'
-  done < <(list_code_files) | sort -u
+  done < <(list_code_files "${1:-}") | sort -u
 }
 
 # Sets RENV_LOCK_MISSING (space-separated packages the code names and
@@ -49,7 +63,7 @@ scan_r_packages() {
 # package list is part of the stamp, so a name that renv itself wouldn't
 # record can't make every publish regenerate the file.
 check_renv_lock_current() {
-  local lock="$PROJECT_DIR/renv.lock" listed pkg packages stamp body_sum scan_sum
+  local lock="$RENV_LOCK_PATH" listed pkg packages stamp body_sum scan_sum
   RENV_LOCK_MISSING=""
   RENV_LOCK_REFRESH=0
   [[ -f "$lock" ]] || return 0
@@ -72,10 +86,27 @@ check_renv_lock_current() {
   return 0
 }
 
+# The renv.lock in use: the project's own, or the one beside an R app kept in
+# a subfolder (app/renv.lock) when the top of the project has none. Where a
+# new one would be written if there's neither.
+find_renv_lock() {
+  RENV_LOCK_PATH="$PROJECT_DIR/renv.lock"
+  [[ ! -f "$RENV_LOCK_PATH" && "$FRAMEWORK" == "r-shiny" && "$ENTRY_FILE" == */* ]] || return 0
+  local dir="${ENTRY_FILE%/*}"
+  while :; do
+    if [[ -f "$PROJECT_DIR/$dir/renv.lock" ]]; then
+      RENV_LOCK_PATH="$PROJECT_DIR/$dir/renv.lock"
+      return 0
+    fi
+    [[ "$dir" == */* ]] || return 0
+    dir="${dir%/*}"
+  done
+}
+
 # Copies a freshly generated lockfile into the project, stamped. renv ignores
 # top-level fields it doesn't know.
 stamp_renv_lock() {
-  local generated="$1" lock="$PROJECT_DIR/renv.lock" body_sum scan_sum
+  local generated="$1" lock="$RENV_LOCK_PATH" body_sum scan_sum
   body_sum="$(sha256_stdin < "$generated")"
   scan_sum="$(scan_r_packages | sha256_stdin)"
   write_project_file "$lock" < <(awk -v stamp="$body_sum $scan_sum" '

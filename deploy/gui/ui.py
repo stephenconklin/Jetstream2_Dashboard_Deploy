@@ -293,15 +293,16 @@ def _set_subtree_enabled(widget, enabled: bool) -> None:
 
 
 def _has_code_files(path: str) -> bool:
-    """Whether a folder has an .R or .py file to choose from, at the top or
-    one folder down (where an R app may keep its main file, e.g. app/app.R)."""
+    """Whether a folder has an .R, .Rmd or .py file to choose from, at the top
+    or one folder down (where an R app may keep its main file, e.g. app/app.R)."""
     from pathlib import Path
+    kinds = (".R", ".r", ".Rmd", ".rmd", ".py")
     try:
         for p in Path(path).iterdir():
-            if p.is_file() and p.suffix in (".R", ".r", ".py"):
+            if p.is_file() and p.suffix in kinds:
                 return True
             if p.is_dir() and not p.name.startswith(".") and any(
-                    c.is_file() and c.suffix in (".R", ".r", ".py")
+                    c.is_file() and c.suffix in kinds
                     for c in p.iterdir()):
                 return True
     except OSError:
@@ -751,7 +752,7 @@ class AppTab(ttk.Frame):
         chosen = filedialog.askopenfilename(
             title="Select the file that runs your dashboard",
             initialdir=project_dir,
-            filetypes=[("R or Python files", "*.R *.r *.py"), ("All files", "*")])
+            filetypes=[("R or Python files", "*.R *.r *.Rmd *.rmd *.py"), ("All files", "*")])
         if not chosen:
             return
         # Sent as a path from the project folder (app/app.R). Whether a file
@@ -790,20 +791,24 @@ class AppTab(ttk.Frame):
             candidates.append(info.entry_file)
         self.entry_combo.configure(values=candidates)
 
-        if not info.entry_file and not info.needs_entry_choice:
-            # A ui.R/server.R pair or a Shiny .Rmd: run by convention, no
-            # single file to choose.
-            self.entry_var.set(info.entry_point_desc)
-            self.entry_combo.configure(state="disabled")
-            self.entry_note.set("")
-            return
-
         self.entry_combo.configure(state="readonly")
         self.entry_var.set(info.entry_file)
         if info.needs_entry_choice:
             self.entry_note.set(
                 "More than one file in this folder could be your dashboard. "
                 "Pick the one you run to start it.")
+        elif info.framework == "r-shiny" and (
+                os.path.basename(info.entry_file).lower() == "server.r"):
+            # A pair is named by its server.R, and a subfolder is no problem.
+            self.entry_note.set(
+                "Your dashboard is a ui.R and server.R pair; they're published "
+                "together." + (" Not the right one? Pick a different file."
+                               if len(candidates) > 1 else ""))
+        elif info.framework == "r-shiny" and info.entry_file.lower().endswith(".rmd"):
+            self.entry_note.set(
+                "Your dashboard is an R Markdown document." + (
+                    " Not the right one? Pick a different file."
+                    if len(candidates) > 1 else ""))
         elif info.framework == "r-shiny" and "/" in info.entry_file:
             self.entry_note.set(
                 f"Your main file is in a subfolder ({info.entry_file}). That's "

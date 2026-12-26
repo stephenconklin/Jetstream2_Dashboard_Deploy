@@ -30,7 +30,7 @@ level of your project folder, and it must contain a recognisable **signal**.
     | Arrangement | Files |
     |---|---|
     | Single file | `app.R`, **or any other name** — `water_quality.R` is fine, as long as it calls `shinyApp(...)` |
-    | Split | `ui.R` **and** `server.R` |
+    | Split | `ui.R` **and** `server.R`, at the top or together one folder down |
     | R Markdown | any `.Rmd` with `runtime: shiny` in its YAML front matter (this covers **flexdashboard**) |
 
     **You don't need to rename your file to `app.R`.** The server only
@@ -38,6 +38,10 @@ level of your project folder, and it must contain a recognisable **signal**.
     adds a one-line `app.R` that runs it, in the published copy only. If
     several files call `shinyApp(...)` (an `app_old.R` alongside the real one,
     say), the application asks you which one is the dashboard.
+
+    If your `app.R` loads `ui.R` and `server.R` itself, with `source()`, that
+    works too: `app.R` is the one that runs. If you have several R Markdown
+    dashboards, `index.Rmd` is used, or you're asked which one to publish.
 
     The R Markdown form is recognised by the front matter, so it must contain:
 
@@ -59,19 +63,18 @@ level of your project folder, and it must contain a recognisable **signal**.
     └── data/              ← optional: small data files
     ```
 
-    `app.py` must contain **both**:
+    `app.py` must create the app at the top level of the file:
 
     ```python
     import dash                       # or: from dash import Dash
 
-    app = dash.Dash(__name__)
-    server = app.server               # ← required
+    app = dash.Dash(__name__)         # ← not inside if __name__ == "__main__":
     ```
 
-    The `server = app.server` line is not optional. Dash's development server
-    is not used in production; the deployment runs your app under **gunicorn**,
-    which needs that object to exist. Without it the build succeeds and the app
-    fails to start.
+    You may have seen that a line `server = app.server` is needed to put a
+    Dash app online. Here it's optional: the app is found without it. The one
+    exception is a file that creates **several** Dash apps, where that line
+    says which one to show.
 
 === "Python Shiny"
 
@@ -83,7 +86,9 @@ level of your project folder, and it must contain a recognisable **signal**.
     └── data/              ← optional: small data files
     ```
 
-    `app.py` must contain **both** an import and a top-level `App` object:
+    **Shiny Express** apps (`from shiny.express import ...`) need nothing
+    more. Otherwise, `app.py` must contain **both** an import and a top-level
+    `App` object called `app`:
 
     ```python
     from shiny import App, render, ui   # ← the import
@@ -119,10 +124,9 @@ level of your project folder, and it must contain a recognisable **signal**.
 !!! tip "Python files can have any name too"
 
     `app.py` and `streamlit_app.py` are conventions, not requirements: the
-    file is found by what's in it. One limit for Dash and Python Shiny: the
-    server loads the file as a Python module, so its name may only use
-    letters, digits and underscores (`water_quality.py`, not
-    `water-quality.py`).
+    file is found by what's in it. Spaces and hyphens are fine too
+    (`water-quality.py`). One limit for Python Shiny: no dots in the name
+    except the one before `py` (`app_v1.py`, not `app.v1.py`).
 
 ---
 
@@ -175,22 +179,29 @@ level of your project folder, and it must contain a recognisable **signal**.
 
     At the top of your project folder. Not in `src/` or `app/`: the Python
     servers start in the project folder and import the main file from there.
-    If your project keeps its app in a subfolder, add a **shim**, a tiny file
-    at the top that hands off to the real one:
+    If the subfolder holds everything the dashboard needs, including its
+    `requirements.txt`, choose that folder as your project instead. If it
+    doesn't, add a **shim**, a tiny file at the top that hands off to the real
+    one:
 
     ```python
     # app.py — shim so the deployment tooling can find the real app
     from src.dashboard.main import app   # noqa: F401
-    server = app.server                  # Dash only
+    server = app.server                  # Dash only: marks this as the Dash app
     ```
 
 ### If more than one file could be the app, you'll be asked
 
 If the tooling finds several files that could be your dashboard — two `.R`
-files that call `shinyApp()`, or Dash signals in one `.py` file and Streamlit
-signals in another — it **asks rather than guessing**. That's usually a
-leftover: an old version you replaced, a scratch file, an example you copied
-in.
+files that call `shinyApp()`, two Streamlit scripts, or a Dash app beside an R
+one — it **asks rather than guessing**. That's usually a leftover: an old
+version you replaced, a scratch file, an example you copied in.
+
+Some cases it can settle by itself. Helper files that your main file imports
+aren't counted, `app.R`, `app.py` and `streamlit_app.py` are taken to be the
+main file when they're there, and an old R app in a subfolder doesn't compete
+with a Python app at the top. The choice is always shown, and you can change
+it.
 
 In the application, pick the right one on
 [tab 1](../part3-deploy/step1-your-app.md#your-dashboards-main-file). On the
@@ -221,8 +232,8 @@ remove it:
 === "Plotly Dash"
 
     ```python
-    # This block is ignored in deployment (gunicorn imports `server`
-    # instead of running the file), so it can stay for local development:
+    # app.run() is ignored in deployment, where another server runs your
+    # app, so this can stay for local development:
     if __name__ == "__main__":
         app.run(debug=True)
     ```

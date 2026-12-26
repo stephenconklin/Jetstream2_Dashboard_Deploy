@@ -1,6 +1,6 @@
 # Generic single-app Plotly Dash image. Works for any Dash project dropped
-# into the "app" build-context directory (app.py exposing `server =
-# app.server`, plus requirements.txt and optional data/ and apt.txt) — see
+# into the "app" build-context directory (a .py file that creates the app,
+# plus requirements.txt and optional data/ and apt.txt) — see
 # build_and_run.sh.
 ARG BASE_IMAGE=python:3.11-slim
 FROM ${BASE_IMAGE}
@@ -37,10 +37,11 @@ RUN apt_retry.sh --from-file /tmp/apt.txt && rm -rf /var/lib/apt/lists/*
 COPY pip_install.sh /usr/local/bin/pip_install.sh
 COPY deps/ .
 # gunicorn is force-installed regardless of requirements.txt: Dash's own dev
-# server (app.run_server()) isn't production-grade, and `gunicorn
-# app:server` is the standard way to serve a Dash app's underlying Flask
-# `server` object in production.
+# server (app.run()) isn't production-grade, and gunicorn is the standard way
+# to serve a Dash app's underlying Flask server. dash_server.py finds that
+# server in the project's main file.
 RUN sh /usr/local/bin/pip_install.sh gunicorn
+COPY dash_server.py /opt/dashboard-deploy/dash_server.py
 
 COPY app/ .
 RUN rm -f apt.txt
@@ -65,4 +66,4 @@ EXPOSE ${PORT}
 # request at a time and is killed after 30 seconds, so an app that reads a
 # large file at startup never starts and one slow callback takes the
 # dashboard down for everyone. 300s matches HEALTH_START_PERIOD in proxy.sh.
-CMD ["sh", "-c", "exec gunicorn ${ENTRY_MODULE}:server --bind 0.0.0.0:${PORT} --worker-class gthread --threads 8 --timeout 300"]
+CMD ["sh", "-c", "exec gunicorn --pythonpath /opt/dashboard-deploy dash_server:server --bind 0.0.0.0:${PORT} --worker-class gthread --threads 8 --timeout 300"]

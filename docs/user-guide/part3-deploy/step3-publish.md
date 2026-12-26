@@ -145,7 +145,8 @@ setting made for one dashboard never carries over to the next.
 :   The starting environment your dashboard is built on top of. Usually
     leave it blank: the R or Python version is taken from your project when
     it records one. For R that's your `renv.lock`; for Python, a
-    `.python-version`, `runtime.txt` or `requires-python`. Otherwise it's
+    `.python-version`, `runtime.txt`, `pyproject.toml`, `Pipfile` or
+    `environment.yml`. Otherwise it's
     R 4.4.1 or Python 3.11. The summary above the button says which was chosen
     and why. Set it only when that choice doesn't build:
 

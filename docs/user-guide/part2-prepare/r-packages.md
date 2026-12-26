@@ -145,10 +145,10 @@ my-dashboard/
 
 ## Special cases
 
-??? note "My dashboard uses geospatial packages (`sf`, `terra`, `raster`, `stars`)"
+??? note "My dashboard uses geospatial packages (`sf`, `terra`, `raster`, `tmap`, `mapview`…)"
 
-    Good news: the tooling detects this automatically and switches to a base
-    image that already has GDAL, GEOS and PROJ compiled in
+    Good news: the tooling detects these, and packages built on them,
+    automatically and switches to a base image that already has GDAL, GEOS and PROJ compiled in
     (`rocker/geospatial`). You don't have to configure anything.
 
     Two consequences:

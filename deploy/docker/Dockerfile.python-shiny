@@ -60,4 +60,4 @@ EXPOSE ${PORT}
 # which does not forward signals — `docker stop`/`docker restart` hung for
 # the full 10s timeout and then SIGKILLed the app, with no chance for a
 # graceful shutdown. `sh -c` still expands the env vars below at runtime.
-CMD ["sh", "-c", "exec shiny run ${ENTRY_MODULE}.py --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "exec shiny run \"${ENTRY_MODULE}.py\" --host 0.0.0.0 --port ${PORT}"]
