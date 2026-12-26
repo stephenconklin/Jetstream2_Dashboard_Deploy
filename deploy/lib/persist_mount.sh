@@ -78,8 +78,13 @@ exosphere_remounts() {
   local mountpoint="$1" source
   command -v systemctl >/dev/null 2>&1 || return 1
   source="$(findmnt -nro SOURCE --mountpoint "$mountpoint" 2>/dev/null | head -n 1)" || return 1
-  [[ "$source" == /dev/* ]] || return 1
-  systemctl is-active --quiet "automount-volume@${source#/dev/}.service" 2>/dev/null
+  exosphere_mounted "$source"
+}
+
+# The same for a device, wherever it's mounted.
+exosphere_mounted() {
+  [[ "$1" == /dev/* ]] || return 1
+  systemctl is-active --quiet "automount-volume@${1#/dev/}.service" 2>/dev/null
 }
 
 # --check runs unprivileged so the GUI can report the current state without
@@ -144,6 +149,22 @@ case "$state" in
     echo "Nothing was changed." >&2
     exit 1 ;;
 esac
+
+# With a line of ours as well, the volume is mounted twice at boot, and when it
+# is detached and attached again Exosphere can't mount it at all: systemd
+# already has a unit for that folder, made from the line.
+device="$(blkid -U "$UUID")"
+if exosphere_mounted "$device"; then
+  where="$(findmnt -nro TARGET --source "$device" 2>/dev/null | head -n 1 || true)"
+  if [[ "$where" == "$MOUNTPOINT" ]]; then
+    echo "Exosphere already mounts this volume at every boot, so it needs no line in"
+    echo "$FSTAB. Nothing was changed."
+    exit 0
+  fi
+  echo "Exosphere already mounts this volume at every boot, at ${where:-another folder}" >&2
+  echo "rather than $MOUNTPOINT. Use that folder for your data. Nothing was changed." >&2
+  exit 1
+fi
 
 mounted_uuid="$(findmnt -nro UUID --mountpoint "$MOUNTPOINT" 2>/dev/null | head -1 || true)"
 if [[ -n "$mounted_uuid" && "$mounted_uuid" != "$UUID" ]]; then

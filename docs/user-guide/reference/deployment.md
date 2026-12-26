@@ -650,7 +650,7 @@ Three further behaviours worth knowing about:
 
 ### Reboot persistence
 
-A volume attached through Exosphere comes back by itself: Exosphere installs a service, `automount-volume@<device>`, that mounts it at every boot. `persist_mount.sh --check` reports `status=exosphere` when that service mounted the volume, and the application then offers nothing.
+A volume attached through Exosphere comes back by itself: Exosphere installs a service, `automount-volume@<device>`, that mounts it at every boot. `persist_mount.sh --check` reports `status=exosphere` when that service mounted the volume, and the application then offers nothing. Run by hand on such a volume, the script changes nothing: with an `/etc/fstab` line as well, the volume is mounted twice at boot, and Exosphere can't mount it again after it's been detached and reattached.
 
 A volume mounted by hand does **not** come back after a reboot, and the dashboard can't start without its data folder: `docker start` then says `bind source path does not exist`. (If the volume's mount point exists as an empty folder, the dashboard starts with no data instead.)
 
