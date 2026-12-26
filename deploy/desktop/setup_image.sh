@@ -29,6 +29,11 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
+# For host_apt(), which waits for Ubuntu's own updates: a fresh instance is
+# usually installing them when this runs.
+# shellcheck source-path=SCRIPTDIR
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/host_apt.sh"
+
 TARGET_USER="${SUDO_USER:-exouser}"
 TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
 REPO_DIR="${REPO_DIR:-$TARGET_HOME/Jetstream2_Dashboard_Deploy}"
@@ -46,8 +51,9 @@ echo "  into:   $REPO_DIR"
 echo
 echo "== Installing packages =="
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y --no-install-recommends \
+host_apt_use_https_if_needed
+host_apt update -qq
+host_apt install -y --no-install-recommends \
   python3 \
   python3-tk \
   policykit-1 \
@@ -136,7 +142,9 @@ gtk-update-icon-cache -f -t /usr/share/icons/hicolor 2>/dev/null || true
 # have them, and failing here would abort the rest of the setup.
 install -D -m 0644 "$TMP_DESKTOP" /usr/share/applications/dashboard-deploy.desktop
 USER_DESKTOP="$TARGET_HOME/Desktop"
-mkdir -p "$USER_DESKTOP"
+# Created as the user: made by root, exouser couldn't change anything on their
+# own desktop. It doesn't exist yet if nobody has opened the web desktop.
+[[ -d "$USER_DESKTOP" ]] || install -d -o "$TARGET_USER" -g "$TARGET_USER" "$USER_DESKTOP"
 install -D -m 0755 -o "$TARGET_USER" -g "$TARGET_USER" \
   "$TMP_DESKTOP" "$USER_DESKTOP/dashboard-deploy.desktop"
 rm -f "$TMP_DESKTOP"
@@ -204,4 +212,7 @@ echo "       $REPO_DIR/deploy/manage.sh health     # expect verdict: ok"
 echo "       sudo ss -tlnp | grep -E ':80|:8080'   # nginx on 0.0.0.0:80,"
 echo "                                             # docker-proxy on 127.0.0.1:8080 only"
 echo "  4. Remove that test container:  docker rm -f dashboard-app"
-echo "  5. Clear shell history if you'd rather it not ship with the image."
+echo "  5. LAST, remove what must not be copied to other people's servers (keys,"
+echo "     passwords, settings, history). It refuses if this server has served a"
+echo "     domain name or still holds projects:"
+echo "       sudo $REPO_DIR/deploy/desktop/clean_image.sh"

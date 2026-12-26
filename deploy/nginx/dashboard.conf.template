@@ -146,6 +146,20 @@ server {
         add_header Cache-Control "no-store" always;
     }
 
+    # Over the per-address limits above. nginx's default for both is 503, which
+    # would show the page above and tell a full classroom that a healthy
+    # dashboard had crashed. Only nginx's own 429s land here: a 429 from the
+    # app passes through untouched (proxy_intercept_errors is off).
+    limit_req_status  429;
+    limit_conn_status 429;
+    error_page 429 /_deploy/busy.html;
+    location = /_deploy/busy.html {
+        internal;
+        root __MAINTENANCE_ROOT__;
+        add_header Retry-After 10 always;
+        add_header Cache-Control "no-store" always;
+    }
+
     location / {
         limit_req  zone=dashreq burst=__RATE_BURST__ nodelay;
         limit_conn dashconn __CONN_LIMIT__;

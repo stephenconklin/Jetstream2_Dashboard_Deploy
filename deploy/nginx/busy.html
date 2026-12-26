@@ -1,0 +1,48 @@
+<!doctype html>
+<!-- Shown for 429, over the per-address limits. See deploy/nginx/README-unavailable.md. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard busy</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #f6f7f9; color: #1c1e21;
+  }
+  main { max-width: 34rem; padding: 2.5rem 1.5rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 .75rem; }
+  p { margin: 0 0 1rem; }
+  ul { margin: 0 0 1rem 1.25rem; padding: 0; }
+  li { margin-bottom: .35rem; }
+  .muted { color: #5c6470; font-size: .9rem; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #16181d; color: #e6e8eb; }
+    .muted { color: #9aa3af; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Too many connections from your network</h1>
+  <p>
+    The dashboard is running, but it has reached its limit for one network
+    address. This happens when many people open it from the same place, such
+    as a classroom or a workshop.
+  </p>
+  <p>
+    Close any extra tabs showing this dashboard, wait a few seconds, and
+    reload.
+  </p>
+  <p class="muted">
+    If you look after this instance: raise <code>CONN_LIMIT</code> (open
+    connections) or <code>RATE_BURST</code> (requests at once) in
+    <code>deploy/deploy.env</code>, then run
+    <code>sudo ./deploy/bootstrap.sh</code>.
+  </p>
+</main>
+</body>
+</html>

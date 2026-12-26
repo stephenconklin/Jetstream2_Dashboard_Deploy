@@ -108,11 +108,11 @@ sudo ss -tlnp | grep -E ':80|:8080'
 - WebSockets. R Shiny, Python Shiny and Streamlit are useless without them, so `Connection` is set from a `map` rather than hardcoded, and `proxy_read_timeout` is long — a Shiny socket sits idle whenever nobody is clicking, and a short timeout tears it down mid-session as a "Disconnected from server" with nothing in the app's own log to explain it.
 - `proxy_buffering off`. These frameworks stream responses; buffering them makes the UI appear to freeze until the transfer finishes. Request buffering stays *on*, which is the half that protects the app from slow clients.
 
-Tune the rest — upload size, rate limit, connection cap, timeout — in `deploy/deploy.env` and re-run bootstrap. The rate limit defaults to 30 requests a second per visitor with bursts of 200. That's generous on purpose: a map that serves its own tiles makes 35 or more requests per view, and a workshop on one network arrives from a single address and shares one allowance. At the earlier 10/s with bursts of 60, a burst of 80 tile requests had 12 refused, which shows as blank map squares. Lower it in `deploy.env` for a stricter instance. Edit the template, never `/etc/nginx/sites-available/dashboard`; the next bootstrap run overwrites the installed copy.
+Tune the rest — upload size, rate limit, connection cap, timeout — in `deploy/deploy.env` and re-run bootstrap. The rate limit defaults to 30 requests a second per visitor with bursts of 200. That's generous on purpose: a map that serves its own tiles makes 35 or more requests per view, and a workshop on one network arrives from a single address and shares one allowance. At the earlier 10/s with bursts of 60, a burst of 80 tile requests had 12 refused, which shows as blank map squares. The connection cap defaults to 128 per address, since each open tab holds one. Anyone over either limit gets a "too many connections from your network" page (HTTP 429), not the maintenance page. Lower them in `deploy.env` for a stricter instance. Edit the template, never `/etc/nginx/sites-available/dashboard`; the next bootstrap run overwrites the installed copy.
 
 ### The `/_deploy/` prefix is reserved
 
-`/_deploy/health` (nginx's own liveness, answered without touching the app) and `/_deploy/unavailable.html` (the maintenance page) are served by nginx and never proxied. An app that wants to serve its own content at those paths cannot.
+`/_deploy/health` (nginx's own liveness, answered without touching the app) and `/_deploy/unavailable.html` (the maintenance page, with `/_deploy/busy.html` for visitors over the limits) are served by nginx and never proxied. An app that wants to serve its own content at those paths cannot.
 
 ### TLS
 
@@ -137,7 +137,7 @@ How it fits together:
   server block on `listen 443 ssl` with `/etc/nginx/snippets/dashboard-tls.conf`
   (TLS 1.2/1.3, no HSTS yet), plus a port-80 server that keeps
   `/_deploy/health` and redirects everything else to `https://<name>/`. Without
-  one, the HTTP site is byte-identical to before. certbot runs only as
+  one, the site is plain HTTP and nothing HTTPS-related is rendered at all. certbot runs only as
   `certonly --nginx` — it answers Let's Encrypt's challenge through nginx for a
   few seconds and never edits the site — so re-running bootstrap reproduces
   HTTPS exactly. (Earlier versions let certbot's installer edit the rendered
@@ -169,6 +169,14 @@ How it fits together:
   publish check probe `https://<name>/` on this machine (`curl --resolve
   <name>:443:127.0.0.1`), which also validates the certificate.
   `/_deploy/health` stays on plain HTTP in both modes.
+- **IPv6 records count too.** Let's Encrypt tries a name's AAAA record before
+  its A record, and Jetstream2's public addresses are IPv4 only, so a leftover
+  AAAA record is reported (`ipv6_elsewhere`) before a certificate is requested.
+- **A certificate on disk is only used if browsers would accept it.** An expired
+  one, or one from a test server when `CERTBOT_SERVER` is empty, is replaced.
+- **The setting is saved last.** `--set-domain` and `--clear-domain` write
+  `SERVER_NAME` once nginx is serving the result, and don't touch apt on a
+  provisioned instance, so a failure leaves the old address working.
 - **The email is optional.** Let's Encrypt no longer sends expiry reminders,
   and renewal is automatic.
 - `CERTBOT_SERVER` in `deploy.env` selects the ACME server — Let's Encrypt
@@ -652,15 +660,19 @@ Afterwards, the only test that really counts is rebooting and confirming the dat
 
 ### Building the researcher image
 
-[`deploy/desktop/setup_image.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/desktop/setup_image.sh) prepares an instance to be saved as the image researchers clone. Run it once on a fresh instance, then create the image in Exosphere:
+[`deploy/desktop/setup_image.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/desktop/setup_image.sh) prepares an instance to be saved as the image researchers clone. Run it once on a fresh instance, publish and remove an example as it suggests, clean up, then create the image in Exosphere:
 
 ```bash
 sudo ./deploy/desktop/setup_image.sh
+sudo ./deploy/desktop/clean_image.sh --check   # what's in the way, and what would go
+sudo ./deploy/desktop/clean_image.sh           # the last step before imaging
 ```
+
+Don't skip the second script: an image is copied to every server made from it. It deletes SSH login keys, passwords, settings, logs and shell history. It refuses, and deletes nothing, if the instance holds projects, a published dashboard, a data volume, or a domain name's certificate, whose private key would otherwise go to everyone.
 
 It installs `python3-tk` (**not** part of `python3` on Ubuntu — without it the desktop icon silently does nothing), `policykit-1`, `zenity`, `xdg-utils` and the transfer tools; clones this repo; installs the desktop launcher to both the applications menu and `~/Desktop` with the executable bit *and* GNOME's "trusted" flag; installs `persist_mount.sh` to `/usr/local/libexec`; adds an SSH login banner; and pre-pulls all three base images. That last one matters: `rocker/geospatial` is several GB, and pulling it during a researcher's first publish looks like a ten-minute hang.
 
-It's idempotent, so re-run it to refresh an existing image.
+To refresh the image, start a new instance from the current one and run both scripts again.
 
 ---
 

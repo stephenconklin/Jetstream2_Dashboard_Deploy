@@ -19,3 +19,10 @@ visually quiet.
 
 It carries `Retry-After: 30` and `Cache-Control: no-store`, so a browser or
 intermediary does not keep showing it after the dashboard comes back.
+
+## `busy.html`
+
+Served for 429, when one network address goes over `CONN_LIMIT` or the request
+rate. Separate from `unavailable.html` because the dashboard is fine: told it
+had crashed, a classroom behind one address would report an outage that
+`manage.sh health` can't see. Same rules: plain, self-contained, `no-store`.

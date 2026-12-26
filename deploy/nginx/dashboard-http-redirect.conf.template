@@ -31,6 +31,8 @@ server {
     # for the few seconds it needs, then removing it — so nothing for it is
     # configured permanently.
     location / {
-        return 301 https://__SERVER_NAME__$request_uri;
+        # 302, not 301: browsers keep a permanent redirect for good, and would go
+        # on sending people from this IP to a name that has since been removed.
+        return 302 https://__SERVER_NAME__$request_uri;
     }
 }
