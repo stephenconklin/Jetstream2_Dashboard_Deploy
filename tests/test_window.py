@@ -70,6 +70,16 @@ class Window(unittest.TestCase):
             cls.root.update()
             time.sleep(.01)
 
+    def test_missing_data_names_the_folder_and_the_button(self):
+        for state, button in (("exited", "press Start"), ("running", "press Restart")):
+            with self.subTest(state):
+                self.window.manage_tab._apply_health(
+                    {"health": {"verdict": "data-missing", "state": state,
+                                "data_missing": "/v/{data}"}, "disk": {}}, None)
+                shown = self.window.manage_tab.status.get()
+                self.assertIn("/v/{data}\n", shown)
+                self.assertIn(button, shown)
+
     def settle(self):
         end = time.time() + 15
         while self.window.shared.checking and time.time() < end:

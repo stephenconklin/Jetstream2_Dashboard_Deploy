@@ -2002,6 +2002,10 @@ class ManageTab(ttk.Frame):
         verdict = health.get("verdict", "")
         detail = backend.HEALTH_ADVICE.get(verdict) or health.get("detail", "")
         self.url = health.get("url", "") if verdict in ("ok", "unhealthy") else ""
+        button = ("Start" if health.get("state") in ("exited", "created", "paused")
+                  else "Restart")
+        if verdict == "data-missing":
+            detail = detail.format(folder=health.get("data_missing", ""), button=button)
 
         headline = backend.HEALTH_HEADLINES.get(verdict, "")
         if verdict == "ok":
@@ -2038,8 +2042,7 @@ class ManageTab(ttk.Frame):
             var.set(values.get(key) or "—")
 
         self._apply_web_address(health.get("url", "") or self.url)
-        self.restart_label.set(
-            "Start" if health.get("state") in ("exited", "created", "paused") else "Restart")
+        self.restart_label.set(button)
         self.open_btn.configure(state="normal" if self.url else "disabled")
         self._apply_container_state(health.get("state", ""))
 
@@ -2722,7 +2725,8 @@ class MainWindow(ttk.Frame):
             return progress.Live(
                 state=dep.state, health=dep.health,
                 project_dir=dep.project_dir, data_dir=dep.data_dir,
-                data_subdir=dep.data_subdir, entry_file=dep.entry_file,
+                data_subdir=dep.data_subdir, data_missing=dep.data_missing,
+                entry_file=dep.entry_file,
                 deployed_at=_friendly_time(dep.deployed_at), url=dep.url)
 
         in_background(self, read, self._apply_live)

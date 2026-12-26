@@ -39,6 +39,7 @@ nobody is looking at.)
 | **Everything is working.** | Working | Nothing |
 | **Nothing is published yet.** | No dashboard exists on this instance | Steps 1–3 |
 | **Your dashboard is stopped.** | It exists but isn't running — and stays stopped, including through a reboot | **Start** |
+| **The folder with your dashboard's data isn't there.** | The volume your data is on was probably detached | Attach it in Exosphere, wait a minute, then **Start** ([more](../help/troubleshooting.md#my-dashboard-was-working-and-now-isnt)) |
 | **Docker, which runs your dashboard, isn't answering.** | The program that runs dashboards has stopped | Restart the instance from Exosphere |
 | **Your dashboard keeps stopping with an error.** | Your app starts, fails, and is started again | Read the log below; the error is near the end |
 | **Your dashboard is running, but every visit gets an error.** | Your app answers with an error page | Read the log below |

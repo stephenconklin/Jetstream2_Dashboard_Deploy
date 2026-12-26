@@ -67,6 +67,7 @@ class Live:
     project_dir: str = ""
     data_dir: str = ""
     data_subdir: str = ""
+    data_missing: str = ""         # the data folder, when it isn't there now
     entry_file: str = ""
     deployed_at: str = ""          # already made friendly by the caller
     url: str = ""
@@ -227,6 +228,9 @@ def _live_line(live: Live) -> tuple[str, str]:
         return TODO, "Nothing published yet."
     name = os.path.basename(live.project_dir.rstrip("/")) if live.project_dir else "Your dashboard"
     when = f" · published {live.deployed_at}" if live.deployed_at else ""
+    if live.data_missing:
+        up = "is up, but" if live.health == "responding" else "isn't working:"
+        return ATTENTION, f"{name} {up} its data folder is missing — see 4. Manage."
     if live.state == "restarting":
         return ATTENTION, f"{name} keeps stopping with an error — see 4. Manage."
     if live.health == "responding":

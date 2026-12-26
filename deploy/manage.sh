@@ -73,6 +73,30 @@ container_label() {
   docker_field "" -f "{{index .Config.Labels \"dashboard.$1\"}}" "$CONTAINER_NAME"
 }
 
+# The folder of data the dashboard was published with, if it isn't there now:
+# its volume was detached, usually. Asked of the container itself, so one from
+# before the labels existed is covered. Nothing is printed when it can't be
+# told, which includes a folder this account isn't allowed to look inside.
+missing_data_dir() {
+  local folder parent
+  while IFS= read -r folder; do
+    [[ -n "$folder" && ! -e "$folder" ]] || continue
+    parent="$(dirname "$folder")"
+    while [[ ! -e "$parent" && "$parent" != "/" ]]; do parent="$(dirname "$parent")"; done
+    if [[ -x "$parent" ]]; then
+      echo "$folder"
+      return 0
+    fi
+  done < <(docker inspect -f \
+    '{{range .Mounts}}{{if eq .Type "bind"}}{{println .Source}}{{end}}{{end}}' \
+    "$CONTAINER_NAME" 2>/dev/null || true)
+}
+
+# What to do about it, in one line. $1: the folder.
+missing_data_advice() {
+  echo "The folder with the dashboard's data isn't there: $1. Its volume was probably detached. Attach it again in Exosphere, then start the dashboard again (./deploy/manage.sh restart). If the volume is already attached, reboot the instance."
+}
+
 cmd_status() {
   local porcelain=0
   [[ "${1:-}" == "--porcelain" ]] && porcelain=1
@@ -94,6 +118,7 @@ cmd_status() {
       echo "project_dir_exists=0"
       echo "data_dir="
       echo "data_subdir="
+      echo "data_missing="
       echo "framework="
       echo "entry_file="
       echo "deployed_at="
@@ -130,6 +155,8 @@ cmd_status() {
   # Reported separately because the folder can be renamed, moved or deleted
   # after a deploy while the container carries on serving perfectly well from
   # the image. A caller offering to re-publish from that path needs to know.
+  local data_missing
+  data_missing="$(missing_data_dir)"
   project_exists=0
   [[ -n "$project_dir" && -d "$project_dir" ]] && project_exists=1
 
@@ -143,6 +170,7 @@ cmd_status() {
     echo "project_dir_exists=$project_exists"
     echo "data_dir=$data_dir"
     echo "data_subdir=$data_subdir"
+    echo "data_missing=$data_missing"
     echo "framework=$framework"
     echo "entry_file=$entry_file"
     echo "deployed_at=$deployed_at"
@@ -155,6 +183,9 @@ cmd_status() {
     # the middle of a block stops the rest of the output entirely.
     if [[ -n "$url" ]]; then
       echo "URL:       $url"
+    fi
+    if [[ -n "$data_missing" ]]; then
+      missing_data_advice "$data_missing"
     fi
     if [[ -n "$project_dir" ]]; then
       local missing=""
@@ -267,7 +298,8 @@ cmd_health() {
   # One verdict, in the order a person would actually diagnose it: is there a
   # container, is it running, does the app answer, does the proxy answer, does
   # the proxy reach the app.
-  local verdict detail
+  local verdict detail data_missing=""
+  if [[ "$state" != "absent" ]]; then data_missing="$(missing_data_dir)"; fi
   if ! docker info >/dev/null 2>&1; then
     # Before anything else: with no Docker to ask, "absent" only means
     # nobody answered.
@@ -277,6 +309,11 @@ cmd_health() {
   elif [[ "$state" == "absent" ]]; then
     verdict="not-deployed"
     detail="No dashboard has been published on this instance yet."
+  elif [[ -n "$data_missing" ]]; then
+    # Before the rest: whatever else is wrong, this is the likely reason, and
+    # starting it again can't work until it's put right.
+    verdict="data-missing"
+    detail="$(missing_data_advice "$data_missing")"
   elif [[ "$state" == "restarting" || ( "$app_code" == "000" && "$restarts" =~ ^[0-9]+$ && "$restarts" -ge 3 ) ]]; then
     verdict="crash-looping"
     detail="The app starts, stops with an error, and is started again ($restarts times so far). The reason is in 'manage.sh logs'."
@@ -324,6 +361,7 @@ cmd_health() {
     echo "cpu_pct=$cpu_pct"
     echo "root_disk=$root_disk"
     echo "url=$(public_url)"
+    echo "data_missing=$data_missing"
     echo "detail=$detail"
     return 0
   fi
@@ -414,6 +452,15 @@ cmd_logs() {
 }
 
 cmd_restart() {
+  # Docker's own error for this names neither the volume nor what to do. And
+  # if the dashboard is still up on what it had already read, restarting
+  # would only take it down.
+  local data_missing
+  data_missing="$(missing_data_dir)"
+  if [[ -n "$data_missing" ]]; then
+    missing_data_advice "$data_missing" >&2
+    exit 1
+  fi
   docker restart "$CONTAINER_NAME" >/dev/null
   echo "Restarted '$CONTAINER_NAME'."
   echo "Give it a few seconds, then reload the page in your browser."

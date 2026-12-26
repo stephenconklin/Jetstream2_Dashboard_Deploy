@@ -572,6 +572,7 @@ HEALTH_HEADLINES = {
     "not-deployed": "Nothing is published yet.",
     "stopped": "Your dashboard is stopped.",
     "docker-down": "Docker, which runs your dashboard, isn't answering.",
+    "data-missing": "The folder with your dashboard's data isn't there.",
     "crash-looping": "Your dashboard keeps stopping with an error.",
     "app-not-responding": "Your dashboard isn't answering.",
     "app-error": "Your dashboard is running, but every visit gets an error.",
@@ -589,6 +590,11 @@ HEALTH_ADVICE = {
     "docker-down": "Wait a minute, then press Refresh. If it stays like this, "
                    "reboot the instance in Exosphere; a published dashboard "
                    "starts again by itself.",
+    # The window fills in the folder and which of the two the button says.
+    "data-missing": "It's looking for {folder}\nIts volume was probably "
+                    "detached. Attach it again in Exosphere, wait a minute, "
+                    "then press {button}. If the volume is already attached, "
+                    "reboot the instance.",
     "crash-looping": "It starts, stops with an error, and is started again. "
                      "Press Show latest, below, to see the error. Once it's "
                      "fixed in your code, publish again.",
@@ -654,6 +660,7 @@ class Deployment:
     project_dir_exists: bool = False
     data_dir: str = ""
     data_subdir: str = ""
+    data_missing: str = ""     # the data folder, when it isn't there now
     framework: str = ""
     entry_file: str = ""
     deployed_at: str = ""
@@ -683,6 +690,7 @@ def deployment() -> Deployment:
         project_dir_exists=st.get("project_dir_exists") == "1",
         data_dir=st.get("data_dir", ""),
         data_subdir=st.get("data_subdir", ""),
+        data_missing=st.get("data_missing", ""),
         framework=st.get("framework", ""),
         entry_file=st.get("entry_file", ""),
         deployed_at=st.get("deployed_at", ""),

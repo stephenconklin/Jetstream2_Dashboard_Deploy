@@ -38,6 +38,19 @@ Then open the Manage tab and match the headline:
 
     Press **Start**.
 
+??? failure "“The folder with your dashboard's data isn't there.”"
+
+    The volume your data is on was probably detached. The dashboard can't
+    start without it, though the instance itself starts normally.
+
+    1. In Exosphere, check the volume says **In use**. If it says
+       **Available**, press **Attach** and choose this instance.
+    2. Wait a minute, then Manage tab → **Start** (or **Restart**)
+    3. If the volume is attached and the message stays, reboot the instance
+
+    If you deleted or renamed the folder yourself, put it back, or choose the
+    new one on tab 2 and publish again.
+
 ??? failure "“The new version didn't start”"
 
     It was built, but then it crashed, or didn't answer within 5 minutes. Your
@@ -263,8 +276,8 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
     **The volume isn't there.** By far the most likely cause: it was detached,
     or it was attached some way other than Exosphere and nothing remounted it.
-    Without its data folder your dashboard can't start, so the Manage tab says
-    it's stopped. (It may instead have started with an empty data folder.)
+    Without its data folder your dashboard can't start, and the Manage tab says
+    the folder isn't there.
 
     1. Check the volume in Exosphere is **In use**
     2. Application → tab 2 → is the volume in the list with its free space?

@@ -95,6 +95,15 @@ class WhatIsLive(unittest.TestCase):
             with self.subTest(state):
                 self.assertIn(words, p.assess(draft(), live(state=state, health="stopped")).live_line)
 
+    def test_missing_data_is_said(self):
+        for state, health, words in (("exited", "stopped", "isn't working"),
+                                     ("running", "responding", "is up, but")):
+            with self.subTest(state):
+                plan = p.assess(draft(), live(state=state, health=health, data_missing="/v/data"))
+                self.assertIn(words, plan.live_line)
+                self.assertIn("data folder is missing", plan.live_line)
+                self.assertEqual(plan.live_level, p.ATTENTION)
+
     def test_first_reading_is_waited_for(self):
         plan = p.assess(draft(), p.Live(state="checking"))
         self.assertIn("Checking", plan.live_line)

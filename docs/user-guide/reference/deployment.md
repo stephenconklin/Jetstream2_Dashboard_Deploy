@@ -363,6 +363,7 @@ The verdict is one of:
 | `ok` | Reachable and answering |
 | `not-deployed` | No container exists yet |
 | `stopped` | The container exists but isn't running |
+| `data-missing` | The data folder it was published with isn't on this machine any more, usually because its volume was detached. `data_missing` names the folder, and `restart` refuses until it's back |
 | `docker-down` | Docker itself isn't answering, so nothing else can be checked |
 | `crash-looping` | The app starts, stops with an error, and is started again — check `manage.sh logs` |
 | `app-not-responding` | Container running, app inside it silent — check `manage.sh logs` |
