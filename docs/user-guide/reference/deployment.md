@@ -683,7 +683,7 @@ sudo ./deploy/desktop/clean_image.sh           # the last step before imaging
 
 Don't skip the second script: an image is copied to every server made from it. It deletes SSH login keys, passwords, settings, logs and shell history. It refuses, and deletes nothing, if the instance holds projects, a published dashboard, a data volume, or a domain name's certificate, whose private key would otherwise go to everyone.
 
-It installs `python3-tk` (**not** part of `python3` on Ubuntu — without it the desktop icon silently does nothing), `policykit-1`, `zenity`, `xdg-utils` and the transfer tools; clones this repo; installs the desktop launcher to both the applications menu and `~/Desktop` with the executable bit *and* GNOME's "trusted" flag; installs `persist_mount.sh` to `/usr/local/libexec`; adds an SSH login banner; and pre-pulls all three base images. That last one matters: `rocker/geospatial` is several GB, and pulling it during a researcher's first publish looks like a ten-minute hang.
+It installs `python3-tk` (**not** part of `python3` on Ubuntu — without it the desktop icon silently does nothing), `policykit-1`, `zenity`, `xdg-utils` and the transfer tools; clones this repo; installs the desktop launcher to both the applications menu and `~/Desktop` with the executable bit *and* GNOME's "trusted" flag; installs `persist_mount.sh` to `/usr/local/libexec`; adds an SSH login banner; and pre-pulls the base images: Python 3.11, and R 4.4.1 (the default) and 4.5.1, each plain and geospatial. That last one matters: `rocker/geospatial` is several GB (about 7 GB on disk for each R version), and pulling it during a researcher's first publish looks like a ten-minute hang.
 
 To refresh the image, start a new instance from the current one and run both scripts again.
 
@@ -691,21 +691,22 @@ To refresh the image, start a new instance from the current one and run both scr
 
 ## Developing on this repo
 
-The deployment tooling is itself shell scripts, so there's a shellcheck pass over them:
+The deployment tooling is itself shell scripts, so there's a shellcheck pass over them, and a set of tests that need neither Docker nor a network:
 
 ```bash
 ./deploy/lint.sh
+./tests/run.sh
 ```
 
-To have it run automatically before each commit (tracked in `.githooks/` rather than `.git/hooks/`, so it's version-controlled — one-time opt-in per clone):
+GitHub runs both on every push, on Ubuntu and (the tests only) on a Mac. To have them run automatically before each commit (tracked in `.githooks/` rather than `.git/hooks/`, so it's version-controlled — one-time opt-in per clone):
 
 ```bash
 git config core.hooksPath .githooks
 ```
 
-The hook only fires when a commit actually touches a `.sh` file, skips with a warning if shellcheck isn't installed, and can be bypassed with `git commit --no-verify`. Install shellcheck with `brew install shellcheck` (macOS) or `sudo apt-get install shellcheck` (Ubuntu).
+The hook only fires when a commit touches `deploy/`, `examples/`, `tests/` or `.githooks/`, skips the lint with a warning if shellcheck isn't installed, and can be bypassed with `git commit --no-verify`. Install shellcheck with `brew install shellcheck` (macOS) or `sudo apt-get install shellcheck` (Ubuntu).
 
-This is a lint, not a test: it catches quoting/expansion defects, not whether an image builds or an app starts. For that, run one of the bundled examples through `build_and_run.sh` (see "Deploying your app" above) — and note that R Shiny builds on a non-amd64 machine go through emulation, so they're slow but they do work.
+The tests cover which file and framework are detected, the base image, the code check, how the build's copy of a project is prepared, and the desktop app's logic. Neither they nor the lint can tell whether an image builds or an app starts. For that, run one of the bundled examples through `build_and_run.sh` (see "Deploying your app" above) — and note that R Shiny builds on a non-amd64 machine go through emulation, so they're slow but they do work.
 
 ---
 

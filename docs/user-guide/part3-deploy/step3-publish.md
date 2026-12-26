@@ -226,8 +226,8 @@ be unacceptable.
     1. **Preparing the build context** — copying your code (skipping `.git`,
        `data/`, virtual environments)
     2. **Pulling the base image** — instant when it's already on the
-       instance (the prepared image pre-downloads R 4.4.1 and Python 3.11); a
-       few minutes for a project on a different R or Python version
+       instance (the prepared image pre-downloads R 4.4.1, R 4.5.1 and Python
+       3.11); a few minutes for a project on a different R or Python version
     3. **Installing system libraries** — apt output; anything from your
        `apt.txt` happens here
     4. **Installing your packages** — the long part. R packages arrive

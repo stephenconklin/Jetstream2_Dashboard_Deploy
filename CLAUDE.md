@@ -83,16 +83,18 @@ Build the researcher guide (MkDocs Material, published to Read the Docs from `mk
 pip install -r docs/user-guide/requirements.txt && mkdocs serve
 ```
 
-Lint (the only automated check in the repo):
+Lint and tests (run by `.github/workflows/tests.yml` on every push; no Docker, no network, a few seconds):
 
 ```bash
-./deploy/lint.sh                      # shellcheck -x over every tracked .sh, then python3 -m compileall deploy/gui
-git config core.hooksPath .githooks   # one-time: run it automatically pre-commit
+./deploy/lint.sh                      # shellcheck -x over every tracked .sh, then a Python syntax check
+./tests/run.sh                        # shell and Python (unittest) tests
+TEST_WINDOW=1 xvfb-run -a ./tests/run.sh   # also the GUI's real window; without it that test is skipped
+git config core.hooksPath .githooks   # one-time: run both automatically pre-commit
 ```
 
-The pre-commit hook only fires when a `.sh` file (or `.githooks/`) is staged, so a GUI-only Python change skips it entirely — run `lint.sh` by hand after editing `deploy/gui/`.
+The pre-commit hook fires when anything under `deploy/`, `examples/`, `tests/` or `.githooks/` is staged. `tests/test_dash_server.py` skips itself where the `dash` package isn't installed, and `test_window.py` only opens a window when asked, so a plain local run covers less than GitHub's Ubuntu job.
 
-There's no CI and no test suite — beyond `lint.sh`, verifying a change means actually running one of the commands above (or reasoning carefully through the shell script / Dockerfile logic, since a real run requires Docker). Note `lint.sh` catches shell defects and Python syntax errors only; it says nothing about whether an image builds, an app starts, or the GUI behaves.
+The tests cover detection, the code check, base-image choice and build-copy preparation (through `--dry-run --porcelain` and `prepare_r_build_copy()`), plus the GUI's pure logic and publish record. A new detection or code-check rule needs a line in `tests/test_detection.sh`, including a case it must *not* flag. They say nothing about whether an image builds or an app starts, and don't touch bootstrap, nginx, volumes or TLS: verifying a change there still means running one of the commands above. The repo is public, so fixtures are made up, never copied from a researcher's project.
 
 Two shellcheck conventions worth knowing before editing these scripts: `build_and_run.sh` carries a file-wide `source-path=SCRIPTDIR` directive so `-x` can follow `lib/*.sh` (without it, every variable the sourced functions consume is reported as an unused assignment), and **any comment line beginning with the word "shellcheck" is parsed as a directive** — prose mentioning the tool must not start a line with its name, or the file fails to parse.
 
@@ -170,7 +172,7 @@ A Tkinter front end for researchers, added on top of the shell tooling rather th
 - **An Exosphere volume needs no fstab line.** Exosphere's own `automount-volume@<device>` service mounts it at every boot. `persist_mount.sh --check` reports `exosphere` when that service is active for the device (not merely installed), and the GUI then offers no button.
 - **`persist_mount.sh` is a root-only shell script, never Python.** It checks the new line *by itself* (a whole-file check or `mount -a` blames it for somebody else's old line), renames a finished file into place, and restores the original on any failure or signal. "Persisted" needs volume *and* folder to match; a line for a volume no longer attached is replaced. A bad `/etc/fstab` can leave an instance unbootable at a console a remote-desktop user can't reach, so it needs `nofail` and atomic rollback — both trivial in shell, both easy to get wrong spread across GUI callbacks. Escalate through `backend._run_as_root()`: passwordless `sudo` first (Jetstream2's `exouser` has it, so nothing is asked), then `pkexec` (which would ask for a password most researchers never set), then tell the user the command. **Never** collect a password in a Tk entry and pipe it to `sudo -S`.
 - **`deploy/desktop/clean_image.sh` is the last step before imaging, and it refuses rather than deletes.** An image is copied to every server made from it, so login keys, passwords, `deploy.env`, logs and history go; projects, containers, a certificate or domain, a volume, or a private SSH key make it stop with nothing changed. Anything new that stores a secret or per-server state on the host must be added to its `REMOVE` list. SSH host keys are left for cloud-init, which replaces them only on a new instance.
-- **`deploy/desktop/setup_image.sh`** prepares the researcher-facing Jetstream2 image. If you add a runtime dependency to the GUI, add it there too — `python3-tk` in particular is not part of `python3` on Ubuntu, and without it the desktop icon does nothing visible at all. It calls `bootstrap.sh` for the host half rather than carrying its own copy of the package lists and Docker apt setup; keep that split, and note the base-image pre-pull runs as **root** because bootstrap may have only just added the target user to the `docker` group, which doesn't apply until their next login.
+- **`deploy/desktop/setup_image.sh`** prepares the researcher-facing Jetstream2 image. If you add a runtime dependency to the GUI, add it there too — `python3-tk` in particular is not part of `python3` on Ubuntu, and without it the desktop icon does nothing visible at all. It calls `bootstrap.sh` for the host half rather than carrying its own copy of the package lists and Docker apt setup; keep that split. It pre-pulls R 4.4.1 (the default) and 4.5.1 images, about 7 GB each on disk, because the version comes from the project; keep that list in step with `lib/base_image.sh`. The pre-pull runs as **root** because bootstrap may have only just added the target user to the `docker` group, which doesn't apply until their next login.
 
 ## Design constraints to keep in mind
 

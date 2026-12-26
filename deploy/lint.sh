@@ -3,9 +3,9 @@
 #
 #   ./deploy/lint.sh
 #
-# This repo has no CI and no test suite — the "product" is shell scripts and
-# Dockerfiles — so this is the closest thing to an automated check. Run it
-# before committing, or install the pre-commit hook to have it run for you:
+# This checks how the scripts are written; tests/run.sh checks what they do.
+# GitHub runs both on every push (.github/workflows/tests.yml). Run them
+# before committing, or install the pre-commit hook to have it done for you:
 #
 #   git config core.hooksPath .githooks
 #
@@ -36,15 +36,21 @@ while IFS= read -r f; do
 done < <(git ls-files '*.sh')
 
 echo "shellcheck: ${#FILES[@]} files"
-shellcheck -x "${FILES[@]}"
+# Versions before 0.10, which is what Ubuntu 24.04 has, report these four on
+# correct code: functions reached only through a trap or with optional
+# arguments, and `a && b || true`.
+ignore=()
+case "$(shellcheck --version | sed -n 's/^version: //p')" in
+  0.[0-9].*) ignore=(-e "SC2015,SC2119,SC2120,SC2317") ;;
+esac
+shellcheck -x ${ignore[@]+"${ignore[@]}"} "${FILES[@]}"
 echo "shellcheck: clean"
 
-# The Python GUI has no test suite either; a syntax check is the closest
-# equivalent to what shellcheck gives the shell, and catches the typo class
-# of error before it reaches an instance where there's no terminal to show
-# a traceback.
+# A syntax check is the closest equivalent to what shellcheck gives the
+# shell, and catches the typo class of error before it reaches an instance
+# where there's no terminal to show a traceback.
 if command -v python3 >/dev/null 2>&1; then
-  echo "python: compiling deploy/gui"
-  python3 -m compileall -q deploy/gui
+  echo "python: compiling deploy/gui, deploy/docker, tests"
+  python3 -m compileall -q deploy/gui deploy/docker tests
   echo "python: clean"
 fi

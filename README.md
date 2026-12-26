@@ -138,7 +138,7 @@ deploy/
 ├── bootstrap.sh             # root-only: provision the host (Docker, nginx, TLS, swap, autoheal)
 ├── manage.sh                # status / health / logs / restart / stop / disk / report
 ├── deploy.env.example       # template for bootstrap's host-specific settings
-├── lint.sh                  # shellcheck + python syntax check
+├── lint.sh                  # shellcheck + python syntax check (the tests are in ../tests/)
 ├── lib/
 │   ├── common.sh            #   shared build/run/retry/smoke-test/data-dir logic
 │   ├── detect_framework.sh  #   framework and main-file detection
@@ -184,10 +184,11 @@ The desktop application's **Manage** tab renders the same output, re-checks ever
 
 ```bash
 ./deploy/lint.sh                      # shellcheck over every tracked .sh, plus a Python syntax pass
-git config core.hooksPath .githooks   # one-time: run it automatically before each commit
+./tests/run.sh                        # the tests: a few seconds, no Docker needed
+git config core.hooksPath .githooks   # one-time: run both automatically before each commit
 ```
 
-There's no CI and no test suite — verifying a change means running one of the bundled examples through `build_and_run.sh`. Note that R Shiny builds on Apple Silicon go through emulation, so they're slow but they do work.
+GitHub runs both on every push. They cover how a project is detected, checked and prepared, and the desktop app's logic, but not whether an image builds or an app starts; for that, run one of the bundled examples through `build_and_run.sh`. Note that R Shiny builds on Apple Silicon go through emulation, so they're slow but they do work.
 
 Build the docs locally:
 

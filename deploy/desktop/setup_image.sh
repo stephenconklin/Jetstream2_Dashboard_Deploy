@@ -175,12 +175,22 @@ echo "== Pre-pulling base images (several GB; this is the slow part) =="
 # researcher just the same — and bootstrap.sh may have only just added
 # TARGET_USER to the docker group, which does not take effect until their next
 # login. Pulling as them would fail on the socket for every image.
-for image in python:3.11-slim rocker/r-ver:4.4.1 rocker/geospatial:4.4.1 \
+#
+# Two R versions. 4.4.1 is DEFAULT_R_VERSION in lib/base_image.sh, used for a
+# project with no renv.lock. 4.5.1 is what a lockfile made on a current R tends
+# to name, and 4.5 is also the oldest R some current packages install on. Each
+# version is about 1.7 GB to download and 7 GB on disk; r-ver costs next to
+# nothing extra, since geospatial is built on it. Any other version is
+# downloaded by the first publish that needs it.
+for image in python:3.11-slim \
+             rocker/r-ver:4.4.1 rocker/geospatial:4.4.1 \
+             rocker/r-ver:4.5.1 rocker/geospatial:4.5.1 \
              willfarrell/autoheal:latest; do
   echo "  $image"
   docker pull -q "$image" >/dev/null || \
     echo "  (failed — it will be pulled on first use instead)"
 done
+echo "Disk now: $(df -h / | awk 'NR==2 {print $3 " used, " $4 " free of " $2}')"
 
 # ------------------------------------------------------------------- motd
 echo

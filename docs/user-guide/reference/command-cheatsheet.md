@@ -213,10 +213,11 @@ sudo certbot certificates                  # certificates and expiry (only with 
 ## Working on the repository
 
 ```bash
-./deploy/lint.sh                           # shellcheck every tracked .sh, then a syntax check of deploy/gui
-git config core.hooksPath .githooks        # one-time: lint automatically on commit
+./deploy/lint.sh                           # shellcheck every tracked .sh, then a Python syntax check
+./tests/run.sh                             # the tests: a few seconds, no Docker needed
+git config core.hooksPath .githooks        # one-time: run both automatically on commit
 pip install -r docs/user-guide/requirements.txt && mkdocs serve   # preview this guide
 ```
 
-The pre-commit hook only runs when a `.sh` file is staged, so after a
-Python-only change to the application, run `lint.sh` by hand.
+The pre-commit hook runs when something under `deploy/`, `examples/`, `tests/`
+or `.githooks/` is staged. GitHub runs the same checks on every push.

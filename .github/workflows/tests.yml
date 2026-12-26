@@ -1,0 +1,45 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        # The server's Ubuntu, and a Mac for its bash 3.2 and BSD tools.
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install what the tests use (Ubuntu)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends python3-tk python3-pip xvfb shellcheck
+          /usr/bin/python3 -m pip install --quiet --break-system-packages --user dash
+
+      - name: Lint
+        if: runner.os == 'Linux'
+        run: ./deploy/lint.sh
+
+      - name: Tests
+        if: runner.os == 'macOS'
+        run: ./tests/run.sh
+
+      - name: Tests, with the desktop app's window
+        if: runner.os == 'Linux'
+        env:
+          TEST_WINDOW: "1"
+        run: PATH="/usr/bin:$PATH" xvfb-run -a -s "-screen 0 1280x900x24" ./tests/run.sh
