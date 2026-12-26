@@ -105,9 +105,13 @@ both folders:
   naming the folder that's live now and the one that will replace it.</figcaption>
 </figure>
 
-Your current dashboard keeps running while the new one is built. Once the new
-one starts, the old one is gone; to bring it back, select its folder on tab 1
-and publish it again.
+Your current dashboard keeps running while the new one is built, and is offline
+only while the new one starts. **If the new one doesn't start, the current one
+is put back.** Once the new one does start, the old one is gone; to bring it
+back, select its folder on tab 1 and publish it again.
+
+"Starts" means it answers. A dashboard that opens but shows an error, or the
+wrong thing, counts as started, so always look at it after publishing.
 
 ---
 
@@ -320,6 +324,7 @@ The common failures, by what you see:
 | `configure: error: ... GDAL ... PROJ ...` | Geospatial version drift | [Pinning R versions](../reference/deployment.md#pinning-r-package-versions-to-avoid-cran-version-drift) |
 | `ImportError: cannot import name ...` | Unpinned transitive dependency moved on | [Pin it](../part2-prepare/python-packages.md#when-an-old-project-wont-build) |
 | `R stopped with an error while loading it` | An R Shiny app errors at startup. R's own error is printed right below — most often a data file it can't find | [Data paths](../part2-prepare/data-paths.md) |
+| `your previous dashboard is back` | The new version crashed at startup or never answered, so the one before it was put back. The reason is just above, in the log | [Troubleshooting](../help/troubleshooting.md) |
 | The app never answered | App crashed at startup — the log's last 50 lines show why | [Troubleshooting](../help/troubleshooting.md) |
 
 More detail on each: **[When something goes wrong](../help/troubleshooting.md)**.

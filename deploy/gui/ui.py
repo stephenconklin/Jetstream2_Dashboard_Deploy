@@ -1344,6 +1344,8 @@ class DataTab(ttk.Frame):
 class DeployTab(ttk.Frame):
     # Exit statuses that mean "told to stop" rather than "went wrong":
     # 128 plus the signal, for Ctrl-C, SIGKILL and SIGTERM.
+    # build_and_run.sh's way of saying the previous dashboard is back.
+    PUT_BACK_CODE = 3
     STOP_CODES = (130, runner.KILLED_EXIT_CODE, 143)
 
     def __init__(self, parent, shared: Shared, app_tab: AppTab) -> None:
@@ -1579,8 +1581,9 @@ class DeployTab(ttk.Frame):
                     f"\n\nPublishing will replace it with:\n"
                     f"{self.shared.project_dir}\n\n"
                     "The current one keeps running while the new one is built. "
-                    "Once the new one starts, the old one is gone — to bring "
-                    "it back you'd publish its folder again.\n\nReplace it?",
+                    "If the new one doesn't start, the current one is put back. "
+                    "Once it does start, the old one is gone — to bring it back "
+                    "you'd publish its folder again.\n\nReplace it?",
                     icon="warning"):
                 return
         mounting = self.shared.data_mode == "mount"
@@ -1669,6 +1672,14 @@ class DeployTab(ttk.Frame):
                 "Publishing was stopped before it finished, from somewhere "
                 "other than this window. The bar at the top shows what's live "
                 "now. If you didn't stop it, the progress log may say why.")
+        elif code == self.PUT_BACK_CODE:
+            messagebox.showerror(
+                "The new version didn't start",
+                "It was built, but it stopped with an error or never answered, "
+                "so your previous dashboard was put back. The bar at the top "
+                "shows what's live now.\n\nThe reason is in the progress log, "
+                "near the end. Fix it, then publish again.\n\nThe full log was "
+                f"saved in:\n{backend.LOG_DIR}")
         else:
             messagebox.showerror(
                 "It didn't finish",

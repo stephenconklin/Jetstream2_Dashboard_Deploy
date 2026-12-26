@@ -213,6 +213,14 @@ remounts. One you attached in Exosphere does; for any other, see
 The exception: a dashboard you stopped with the **Stop** button stays stopped,
 deliberately.
 
+### What if I publish a broken version?
+
+If it can't be built, nothing changes: your current dashboard stays up. If it
+builds but crashes as it starts, the current one is put back automatically.
+
+If it starts but shows an error or the wrong thing, it replaces the old one.
+Nothing but looking at it can tell, so open it after every publish.
+
 ### What happens if my dashboard crashes?
 
 It's restarted automatically.

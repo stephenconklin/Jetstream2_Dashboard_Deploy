@@ -38,6 +38,15 @@ Then open the Manage tab and match the headline:
 
     Press **Start**.
 
+??? failure "“The new version didn't start”"
+
+    It was built, but then it crashed, or didn't answer within 5 minutes. Your
+    previous dashboard was put back, so visitors still have that one.
+
+    The new version's own error is near the end of the progress log on tab 3.
+    Fix that, then publish again. The usual causes are the same as for a
+    dashboard that isn't answering, below.
+
 ??? failure "“Your dashboard isn't answering.”"
 
     The container is running but your app inside it is silent. Nearly always

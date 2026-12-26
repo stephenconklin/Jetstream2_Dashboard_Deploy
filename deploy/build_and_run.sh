@@ -413,6 +413,7 @@ if [[ "$FRAMEWORK" == "r-shiny" && ( "$HAS_RENV_LOCK" -eq 0 || "$RENV_LOCK_REFRE
   switch_to_geospatial_if_locked
 fi
 
+hold_previous_image
 build_image
 
 MOUNT_TARGET="$(container_data_mount_target_for_framework "$FRAMEWORK" "$DATA_SUBDIR")"

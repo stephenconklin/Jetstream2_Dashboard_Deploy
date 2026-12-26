@@ -64,9 +64,11 @@ cleanup_preflight_containers() {
 # INT/TERM get their own handlers that exit explicitly: a bare signal trap
 # runs the handler and then *resumes* the script, which on Ctrl-C during a
 # docker build would fall through into the retry loop instead of stopping.
-trap cleanup_build_ctx EXIT
-trap 'cleanup_build_ctx; exit 130' INT
-trap 'cleanup_build_ctx; exit 143' TERM
+# restore_previous first: a deploy that stops for any reason between setting
+# the working dashboard aside and proving the new one puts it back.
+trap 'restore_previous; release_previous_image; cleanup_build_ctx' EXIT
+trap 'restore_previous; release_previous_image; cleanup_build_ctx; exit 130' INT
+trap 'restore_previous; release_previous_image; cleanup_build_ctx; exit 143' TERM
 
 # Internal container port each framework's server listens on by default.
 # Each Dockerfile's `ARG PORT` default matches; run_container() passes the port
@@ -815,7 +817,157 @@ summarize_build_failure() {
   echo "See docs/user-guide/reference/deployment.md's 'Pinning' sections." >&2
 }
 
-# `docker rm -f` + `docker run -d`, parameterized by internal port and data
+# --- Putting the previous dashboard back ---------------------------------
+# An image that builds can still crash when it runs, and by then its
+# predecessor used to be gone. So the one it replaces is stopped and renamed,
+# not removed, until run_smoke_test() has seen the new one answer. The
+# container itself is kept, not just its image: it brings its settings, its
+# labels and its data folder back with it.
+PREVIOUS_ID=""        # set aside, and to be put back unless discarded
+PREVIOUS_NAME=""
+PREVIOUS_START=0      # 0 for one the researcher had stopped: it stays stopped
+PREVIOUS_RESTORED=""  # "" | running | starting | stopped | failed
+PREVIOUS_IMAGE=""     # a second name for its image, while this runs
+
+# Called before the build, which takes the image's name for the new one. Docker
+# can forget an image with no name even while a container is using it, and then
+# there's nothing to give the name back to.
+hold_previous_image() {
+  local image
+  image="$(docker inspect -f '{{.Image}}' "$CONTAINER_NAME" 2>/dev/null || true)"
+  if [[ -n "$image" ]] && docker tag "$image" "$IMAGE_NAME:previous" >/dev/null 2>&1; then
+    PREVIOUS_IMAGE="$IMAGE_NAME:previous"
+  fi
+}
+
+# Only the extra name goes; the image stays for as long as it has another.
+release_previous_image() {
+  [[ -n "$PREVIOUS_IMAGE" ]] || return 0
+  docker rmi "$PREVIOUS_IMAGE" >/dev/null 2>&1 || true
+  PREVIOUS_IMAGE=""
+}
+
+# Whether a running container's app answers.
+container_answers() {
+  local port code
+  command -v curl >/dev/null 2>&1 || return 1
+  port="$(docker port "$1" 2>/dev/null | head -n 1 | sed 's/.*://')"
+  [[ -n "$port" ]] || return 1
+  code="$(http_code "http://127.0.0.1:$port/" 10)"
+  # 503 is Shiny Server turning a visitor away because it's full.
+  http_code_is_alive "$code" || [[ "$code" == "503" ]]
+}
+
+# IDs of the containers holding a port this deploy needs, one per line, apart
+# from the one set aside (a stopped container still lists its port).
+#
+# Both ports, not just the configured one. Adopting nginx moves the app from
+# 80 to a loopback port, and the container from the previous, direct deploy is
+# still sitting on 80 — where it would block nginx from binding and leave the
+# instance serving the old app forever.
+containers_in_the_way() {
+  local port aside
+  aside="$(docker inspect -f '{{.Id}}' "$CONTAINER_NAME-previous" 2>/dev/null || true)"
+  # `sort -u`: 80 and APP_HOST_PORT can name the same container.
+  for port in 80 "$APP_HOST_PORT"; do
+    containers_publishing_host_port "$port"
+  done | sort -u | awk -v aside="$aside" '$0 != "" && (aside == "" || index(aside, $0) != 1)'
+}
+
+# Sets one container aside, if it's worth going back to. One that's crashing
+# or not answering isn't, and is left for the caller to remove.
+set_aside_previous() {
+  local id="$1" state held="$CONTAINER_NAME-previous"
+  if [[ -n "$id" ]]; then
+    state="$(docker inspect -f '{{.State.Status}}' "$id" 2>/dev/null || true)"
+    if [[ "$state" == "exited" ]] || { [[ "$state" == "running" ]] && container_answers "$id"; }; then
+      docker rm -f "$held" >/dev/null 2>&1 || true
+      PREVIOUS_NAME="$(docker inspect -f '{{.Name}}' "$id" | sed 's|^/||')"
+      [[ "$state" == "running" ]] && PREVIOUS_START=1
+      # Before it's stopped, so an interruption during the stop is covered.
+      PREVIOUS_ID="$id"
+      docker stop -t 5 "$id" >/dev/null
+      docker rename "$id" "$held"
+      return 0
+    fi
+  fi
+  # Left by a deploy that was killed before it could finish: still the last
+  # one known to work.
+  id="$(docker inspect -f '{{.Id}}' "$held" 2>/dev/null || true)"
+  if [[ -n "$id" ]]; then
+    PREVIOUS_ID="$id"; PREVIOUS_NAME="$CONTAINER_NAME"; PREVIOUS_START=1
+  fi
+}
+
+# The new one works.
+discard_previous() {
+  [[ -n "$PREVIOUS_ID" ]] || return 0
+  local id="$PREVIOUS_ID"
+  PREVIOUS_ID=""
+  docker rm -f "$id" >/dev/null 2>&1 || true
+}
+
+# Removes the new container and puts the previous one back. Does nothing when
+# none is set aside. Also run from the exit trap, so nothing here may fail.
+restore_previous() {
+  [[ -n "$PREVIOUS_ID" ]] || return 0
+  local id="$PREVIOUS_ID" current tag waited=0
+  PREVIOUS_ID=""
+  current="$(docker inspect -f '{{.Id}}' "$CONTAINER_NAME" 2>/dev/null || true)"
+  if [[ -n "$current" && "$current" != "$id" ]]; then
+    docker rm -f "$current" >/dev/null 2>&1 || true
+  fi
+  [[ "$(docker inspect -f '{{.Name}}' "$id" 2>/dev/null || true)" == "/$PREVIOUS_NAME" ]] \
+    || docker rename "$id" "$PREVIOUS_NAME" >/dev/null 2>&1 || true
+  # The name goes back to the image that works, so "Free up space" clears the
+  # one that doesn't.
+  tag="$(docker inspect -f '{{.Config.Image}}' "$id" 2>/dev/null || true)"
+  if [[ -n "$PREVIOUS_IMAGE" && -n "$tag" ]]; then docker tag "$PREVIOUS_IMAGE" "$tag" >/dev/null 2>&1 || true; fi
+  if [[ "$PREVIOUS_START" -eq 0 ]]; then
+    PREVIOUS_RESTORED="stopped"
+    return 0
+  fi
+  echo "Putting your previous dashboard back..." >&2
+  if ! docker start "$id" >/dev/null; then
+    PREVIOUS_RESTORED="failed"
+    return 0
+  fi
+  PREVIOUS_RESTORED="starting"
+  while [[ "$waited" -lt 30 ]]; do
+    if container_answers "$id"; then PREVIOUS_RESTORED="running"; break; fi
+    sleep 2
+    waited=$((waited + 2))
+  done
+  return 0
+}
+
+# How a deploy ends when the new app didn't start. Exit code 3 says the
+# previous dashboard is back; the desktop app words its message by it.
+startup_failed() {
+  if [[ -z "$PREVIOUS_ID" ]]; then
+    echo "The container is left in place so you can investigate. It keeps being" >&2
+    echo "restarted; its log, and how to stop it:" >&2
+    echo "  docker logs -f $CONTAINER_NAME" >&2
+    echo "  docker stop $CONTAINER_NAME" >&2
+    exit 1
+  fi
+  restore_previous
+  echo >&2
+  case "$PREVIOUS_RESTORED" in
+    running)  echo "The new version didn't start, so your previous dashboard is back and answering." >&2 ;;
+    starting) echo "The new version didn't start, so your previous dashboard was put back. It's" >&2
+              echo "still loading; check on it with: ./deploy/manage.sh health" >&2 ;;
+    stopped)  echo "The new version didn't start, so it was removed. Your previous dashboard, which" >&2
+              echo "was stopped, is still there: docker start $PREVIOUS_NAME" >&2 ;;
+    *)        echo "The new version didn't start, and your previous dashboard couldn't be started" >&2
+              echo "again either. Docker's reason is above; try: docker start $PREVIOUS_NAME" >&2
+              exit 1 ;;
+  esac
+  echo "Fix the problem above, then publish again." >&2
+  exit 3
+}
+
+# `docker run -d` after clearing the way, parameterized by internal port and data
 # mount target instead of hardcoding R Shiny's 3838/srv-shiny-server path.
 # Reads from the caller: CONTAINER_NAME, IMAGE_NAME, INTERNAL_PORT, FRAMEWORK,
 # DATA_DIR, MOUNT_TARGET, and (via resolve_app_bind) APP_BIND_ADDR /
@@ -826,25 +978,16 @@ summarize_build_failure() {
 # container binds one unconditionally (one instance = one app), a prior
 # deploy under a *different* name would otherwise be left running and cause
 # "port is already allocated" instead of being cleanly replaced.
+#
+# The one that's serving now is set aside rather than removed; see
+# set_aside_previous().
 run_container() {
-  docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
-
-  # Both ports, not just the configured one. Adopting nginx moves the app
-  # from 80 to a loopback port, and the container from the previous, direct
-  # deploy is still sitting on 80 — where it would block nginx from binding
-  # and leave the instance serving the old app forever.
-  # `sort -u` because 80 and APP_HOST_PORT can name the same container (a
-  # legacy deploy made before any proxy was configured), and `docker rm` on a
-  # repeated ID reports an error for the second one.
-  local claimed_ids claimed_names port
-  claimed_ids=""
-  for port in 80 "$APP_HOST_PORT"; do
-    claimed_ids+="$(containers_publishing_host_port "$port")"$'\n'
-  done
-  # `grep -v '^$'` first: the appends above leave a blank line per port with
-  # nothing on it, and sort would otherwise pass those through as empty
-  # arguments to `docker rm`.
-  claimed_ids="$(printf '%s' "$claimed_ids" | grep -v '^[[:space:]]*$' | sort -u | tr '\n' ' ')" || true
+  local serving claimed_ids claimed_names
+  serving="$(docker inspect -f '{{.Id}}' "$CONTAINER_NAME" 2>/dev/null || true)"
+  [[ -n "$serving" ]] || serving="$(containers_in_the_way | head -n 1)"
+  set_aside_previous "$serving"
+  docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+  claimed_ids="$(containers_in_the_way | tr '\n' ' ')"
   if [[ -n "${claimed_ids// /}" ]]; then
     # shellcheck disable=SC2086
     claimed_names="$(container_names_for_ids $claimed_ids)"
@@ -944,7 +1087,7 @@ run_container() {
   # >/dev/null: `docker run -d` echoes the 64-char container ID, which is
   # noise for the audience this tool is for — the useful confirmation is the
   # summary run_smoke_test() prints once the app actually responds.
-  docker run -d \
+  if ! docker run -d \
     "${run_platform_args[@]+"${run_platform_args[@]}"}" \
     --name "$CONTAINER_NAME" \
     --restart unless-stopped \
@@ -954,7 +1097,11 @@ run_container() {
     "${health_args[@]+"${health_args[@]}"}" \
     "${provenance_args[@]+"${provenance_args[@]}"}" \
     "${data_mount_args[@]+"${data_mount_args[@]}"}" \
-    "$IMAGE_NAME:latest" >/dev/null
+    "$IMAGE_NAME:latest" >/dev/null; then
+    echo "Docker couldn't start the new version; its reason is above." >&2
+    [[ -n "$PREVIOUS_ID" ]] && startup_failed
+    exit 1
+  fi
 }
 
 # Best-effort public IP for the final "reachable at" message — see
@@ -1112,6 +1259,7 @@ run_smoke_test() {
       fi
     done
     if [[ "$smoke_test_ok" -eq 1 ]]; then
+      discard_previous
       # The app is up. When nginx is in front, that is not yet the whole
       # story — the public URL goes through the proxy, and a proxy that is
       # stopped or misconfigured means visitors still see nothing. Check it
@@ -1161,9 +1309,9 @@ run_smoke_test() {
       echo >&2
       echo "A missing file (\"cannot open file\", \"does not exist\") usually means the" >&2
       echo "data isn't where the code looks: see the data step, and the code check's" >&2
-      echo "notes. The container is left running; stop it with:" >&2
-      echo "  docker stop $CONTAINER_NAME" >&2
-      exit 1
+      echo "notes." >&2
+      echo >&2
+      startup_failed
     else
       if [[ "$crashed" -eq 1 ]]; then
         echo "Warning: container '$CONTAINER_NAME' started, then crashed and was restarted" >&2
@@ -1182,13 +1330,11 @@ run_smoke_test() {
       echo "in the browser rather than exiting. Recent container logs:" >&2
       docker logs --tail 50 "$CONTAINER_NAME" >&2
       echo >&2
-      echo "The container is left in place so you can investigate. Note it runs with" >&2
-      echo "--restart unless-stopped, so if the app is crashing it's restarting in a loop:" >&2
-      echo "  docker logs -f $CONTAINER_NAME   # full log, follow live" >&2
-      echo "  docker stop $CONTAINER_NAME      # stop the restart loop" >&2
-      exit 1
+      startup_failed
     fi
   else
+    # Nothing to judge the new one by, so it's taken at its word.
+    discard_previous
     # public_ip() itself needs curl, so there's no point calling it here.
     echo "curl not found — skipping post-start smoke test." >&2
     echo "Container '$CONTAINER_NAME' started; verify manually at http://<instance-fixed-ip>/"
