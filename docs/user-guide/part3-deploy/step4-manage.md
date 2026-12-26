@@ -131,7 +131,7 @@ Eight facts, ordered the way you'd read them while working out what's wrong.
 | **Container** | `running` is what you want. `exited` means it stopped or crashed. |
 | **Health check** | `healthy` / `unhealthy` / `starting`. `starting` is normal for the first few minutes. |
 | **Restarts** | Should be `0` or low. A climbing number means your app is crash-looping. |
-| **Served by** | `nginx on port 80 → app on 127.0.0.1:8080` is the expected setup. |
+| **Served by** | `nginx on port 80 → app on 127.0.0.1:8080` is the expected setup; with a domain name it says port 443. |
 | **Responding** | Raw HTTP codes from each layer. `200` is good; `502` means nginx can't reach your app; `000` means nothing answered at all. |
 | **Auto-restart** | Whether the watchdog that restarts a wedged dashboard is running. |
 | **Memory** | How much your dashboard is using. Climbing steadily over days suggests a leak. |

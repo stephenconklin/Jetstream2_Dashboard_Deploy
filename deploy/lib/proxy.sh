@@ -117,6 +117,11 @@ public_is_https() {
      && "$(_proxy_env_get PUBLIC_SCHEME)" == "https" ]]
 }
 
+# Where nginx answers, for messages.
+public_port_label() {
+  if public_is_https; then echo "port 443 (HTTPS; port 80 redirects)"; else echo "port 80"; fi
+}
+
 # What the public actually reaches: nginx when it is in front, otherwise the
 # container's own published port. Under HTTPS, port 80 only redirects, so the
 # real public path is https://<name>/ — probed on this machine with the curl

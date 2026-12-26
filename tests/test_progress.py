@@ -95,6 +95,12 @@ class WhatIsLive(unittest.TestCase):
             with self.subTest(state):
                 self.assertIn(words, p.assess(draft(), live(state=state, health="stopped")).live_line)
 
+    def test_first_reading_is_waited_for(self):
+        plan = p.assess(draft(), p.Live(state="checking"))
+        self.assertIn("Checking", plan.live_line)
+        self.assertFalse(plan.publish_ready)
+        self.assertIn("Checking", plan.publish_reason)
+
     def test_docker_down_blocks_but_unknown_does_not(self):
         self.assertFalse(p.assess(draft(), p.Live(state="docker-down")).publish_ready)
         self.assertTrue(p.assess(draft(), p.Live(state="unknown")).publish_ready)

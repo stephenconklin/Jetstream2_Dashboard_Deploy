@@ -61,7 +61,7 @@ class Live:
     """What's actually serving, from the container's own labels."""
 
     # absent | running | restarting | exited | …, or "docker-down"/"unknown"
-    # when there was no telling.
+    # when there was no telling, or "checking" until the first answer.
     state: str = "absent"
     health: str = "unknown"        # responding | not-responding | stopped
     project_dir: str = ""
@@ -77,7 +77,7 @@ class Live:
 
     @property
     def known(self) -> bool:
-        return self.state not in ("docker-down", "unknown")
+        return self.state not in ("docker-down", "unknown", "checking")
 
 
 @dataclass
@@ -216,6 +216,8 @@ def _relation(d: Draft, live: Live) -> tuple[str, str, str, bool]:
 
 
 def _live_line(live: Live) -> tuple[str, str]:
+    if live.state == "checking":
+        return TODO, "Checking what's live…"
     if live.state == "docker-down":
         return ATTENTION, ("Can't tell what's live: Docker, which runs your "
                            "dashboard, isn't answering.")
@@ -257,6 +259,9 @@ def assess(draft: Draft, live: Live, build: str = "") -> Plan:
         plan.publish_reason = f"Finish step {first} first: {blockers[0].message}"
     elif draft.checking:
         plan.publish_reason = "Checking your project…"
+    elif live.state == "checking":
+        # Until it's known, a click couldn't be asked whether to replace it.
+        plan.publish_reason = "Checking what's live…"
     elif live.state == "docker-down":
         plan.publish_reason = ("Docker, which builds and runs dashboards, isn't "
                                "answering — see 4. Manage.")
@@ -286,7 +291,8 @@ def assess(draft: Draft, live: Live, build: str = "") -> Plan:
                              "you are.")
 
     plan.publish_ready = (build != "building" and not blockers
-                          and not draft.checking and live.state != "docker-down")
+                          and not draft.checking
+                          and live.state not in ("docker-down", "checking"))
     plan.steps = {APP: app, DATA: data, PUBLISH: publish}
 
     plan.unlocked = {APP, MANAGE}

@@ -195,7 +195,7 @@ print_dry_run_summary() {
     echo "Code check:      nothing found"
   fi
   echo "Serving:         $([[ "$PROXY_ENABLED" -eq 1 ]] \
-    && echo "nginx on port 80 -> app on $APP_BIND_ADDR:$APP_HOST_PORT" \
+    && echo "nginx on $(public_port_label) -> app on $APP_BIND_ADDR:$APP_HOST_PORT" \
     || echo "app published directly on port 80 (no proxy; run bootstrap.sh to add one)")"
   echo "==========================================="
 }
@@ -1142,7 +1142,7 @@ run_smoke_test() {
       echo
       echo "    URL       $(public_url)"
       if [[ "$PROXY_ENABLED" -eq 1 ]]; then
-        echo "    Serving   nginx on port 80  ->  app on $APP_BIND_ADDR:$APP_HOST_PORT"
+        echo "    Serving   nginx on $(public_port_label)  ->  app on $APP_BIND_ADDR:$APP_HOST_PORT"
       fi
       echo "    Health    ./deploy/manage.sh health"
       echo "    Logs      docker logs -f $CONTAINER_NAME"

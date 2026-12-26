@@ -129,7 +129,8 @@ class Shared:
     info: backend.ProjectInfo | None = None
     # What's actually serving (refreshed by MainWindow's poll), and the state
     # of a publish started from this window: "", building, done or failed.
-    live: progress.Live = field(default_factory=progress.Live)
+    live: progress.Live = field(
+        default_factory=lambda: progress.Live(state="checking"))
     build: str = ""
     # Every visual cue reads from this. Recomputed *before* any listener
     # runs, so no listener can see a plan that's one change out of date.

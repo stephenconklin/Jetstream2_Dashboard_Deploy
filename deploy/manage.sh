@@ -340,7 +340,7 @@ cmd_health() {
   echo "  CPU           $cpu_pct"
   echo
   if [[ "$PROXY_ENABLED" -eq 1 ]]; then
-    echo "Serving:        nginx on port 80  ->  app on $APP_BIND_ADDR:$APP_HOST_PORT"
+    echo "Serving:        nginx on $(public_port_label)  ->  app on $APP_BIND_ADDR:$APP_HOST_PORT"
     echo "  nginx service $nginx_service"
     echo "  nginx itself  HTTP $nginx_code  (${DEPLOY_RESERVED_PREFIX}health)"
   else
