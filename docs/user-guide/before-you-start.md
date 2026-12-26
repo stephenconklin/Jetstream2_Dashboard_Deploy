@@ -33,17 +33,24 @@ The Jetstream2 documentation walks through this in detail:
 Allocations are measured in **service units (SUs)**, which are roughly
 *CPU-cores × hours*. A dashboard server is small and cheap to run:
 
-| Instance size | vCPUs | RAM | SUs per hour | Roughly |
-|---|---|---|---|---|
-| `m3.small` | 2 | 6 GB | 2 | 1,500 SU/month |
-| `m3.medium` | 8 | 30 GB | 8 | 5,800 SU/month |
+| Instance size | vCPUs | RAM | Disk included | SUs per hour | Roughly |
+|---|---|---|---|---|---|
+| `m3.small` | 2 | 6 GB | 20 GB | 2 | 1,500 SU/month |
+| `m3.medium` | 8 | 30 GB | 60 GB | 8 | 5,800 SU/month |
 
-An Explore allocation of 100,000 SUs runs an `m3.small` continuously for over
-five years' worth of hours, or an `m3.medium` for about 14 months. Storage
-volumes are charged separately and much more cheaply.
+This guide needs a **60 GB** disk. An `m3.medium` has one; for an `m3.small` you
+ask for a larger one when you create it, which uses 60 GB of your allocation's
+*storage* quota.
 
-The practical consequence: **shut down instances you aren't using**, but don't
-agonise about leaving a dashboard running. That's what it's for.
+100,000 SUs would run an `m3.small` continuously for over five years, or an
+`m3.medium` for about 17 months. Storage volumes are charged separately, to a
+storage allocation, so ask for some storage too when you request yours.
+
+An instance is charged whenever it's on, whether or not anyone is using it.
+That's what the allocation is for, so don't agonise about leaving a dashboard
+running. When you don't need one for a while, **shelve** it, which costs
+nothing. Merely shutting it down still costs half. See
+[Pausing it to save your allocation](part3-deploy/share-your-dashboard.md#pausing-it-to-save-your-allocation).
 
 ---
 

@@ -20,29 +20,27 @@ You'll land on the image chooser.
 
 ## 2. Choose the Dashboard Deploy image
 
-Look under **By Image** and search for the image name your group published.
+Open the **By Image** tab and search for **`Dashboard-Deploy`**. If several
+versions are listed, take the highest number.
 
-!!! note "Ask your group for the exact image name"
+!!! note "If you can't find it"
 
-    The Dashboard Deploy image is created and shared by your project, not by
-    Jetstream2, so its name and visibility depend on how it was published. It
-    is usually one of:
+    This is a **community** image: made by this project and shared with other
+    Jetstream2 users, not one of Jetstream2's own. It won't be under
+    **By Type**, which lists only the official ones.
 
-    - listed under **Public** if it was shared with everyone, or
-    - listed under **Shared with me** / your project's own images, or
-    - given to you as an **image ID** to paste into the search box.
-
-    If you can't find it, ask whoever pointed you at this guide. Don't
-    substitute a plain Ubuntu image — it won't have the desktop application on
-    it, and Part 3 will not work.
+    If a search under **By Image** finds nothing, it may not have been shared
+    with your allocation yet. [Ask us](../help/troubleshooting.md#asking-for-help).
+    Don't substitute a plain Ubuntu image: it won't have the desktop
+    application on it, and Part 3 will not work.
 
 <figure class="shot shot--todo">
   <div class="shot__box">
     <span class="shot__label">Screenshot needed</span>
     <span class="shot__file">assets/screenshots/p1-choose-image.png</span>
   </div>
-  <figcaption>The image chooser with the Dashboard Deploy image selected. The
-  search box and the Public / Shared-with-me tabs should both be visible.</figcaption>
+  <figcaption>The image chooser, open on the **By Image** tab, with
+  `Dashboard-Deploy` in the search box and the image in the results.</figcaption>
 </figure>
 
 ??? info "What's actually on this image"
@@ -50,14 +48,14 @@ Look under **By Image** and search for the image name your group published.
     So you know what you're getting, and what to re-create if you ever have to
     build one yourself:
 
-    - Ubuntu 22.04 with a graphical desktop and web-desktop access
+    - Ubuntu 24.04 with a graphical desktop and web-desktop access
     - Docker, plus a swapfile so a big build doesn't run out of memory
     - nginx, configured as a reverse proxy in front of your dashboard
     - The `autoheal` watchdog, which restarts your dashboard if it wedges
     - The deployment tooling, cloned to `~/Jetstream2_Dashboard_Deploy`
     - The **Deploy My Dashboard** desktop icon
-    - The base images for all four frameworks, pre-downloaded — this alone
-      saves 10 minutes on your first publish
+    - The base images for all four frameworks, including R 4.4.1 and 4.5.1,
+      pre-downloaded — this alone saves 10 minutes on your first publish
 
     It is built by `deploy/desktop/setup_image.sh` in the repository. See
     [Building the researcher image](../reference/deployment.md#building-the-researcher-image).
@@ -72,7 +70,7 @@ Look under **By Image** and search for the image name your group published.
     <span class="shot__file">assets/screenshots/p1-create-instance-form.png</span>
   </div>
   <figcaption>The Create Instance form, with Name, Flavor, Enable web desktop
-  and the disk-size slider visible.</figcaption>
+  and a custom root disk size of 60 GB visible.</figcaption>
 </figure>
 
 Work down the form:
@@ -83,12 +81,14 @@ Work down the form:
 
 **Flavor** *(the size of the server)*
 :   Start with **`m3.small`** (2 vCPU, 6 GB RAM). This is enough for almost
-    every dashboard, and you can resize later.
+    every dashboard, and you can resize later. **It needs a bigger disk than
+    it comes with**; see *root disk size* below.
 
     Choose **`m3.medium`** (8 vCPU, 30 GB RAM) up front if your dashboard is
     an R geospatial project, loads more than about 2 GB into memory at once, or
     you expect many people using it simultaneously. R Shiny builds in
-    particular are much faster with more cores.
+    particular are much faster with more cores. It comes with the 60 GB disk
+    you need.
 
 **Instance count**
 :   Leave at **1**. One instance runs one dashboard.
@@ -99,13 +99,16 @@ Work down the form:
     limited to SSH, and the **Deploy My Dashboard** icon would be unreachable.
 
 **Choose a root disk size**
-:   The default that comes with your flavor is fine if your data is going on a
-    volume, which it should be.
+:   :material-alert: **It must be at least 60 GB.** The prepared image and the
+    room a build needs won't fit on less.
 
-    Building a container image needs working space, and R geospatial images are
-    large. If the slider lets you, **give it at least 60 GB** — the deployment
-    tooling warns you below 15 GB free, and running out *during* a build
-    produces a genuinely baffling error.
+    - **`m3.medium`**: keep the default, which is 60 GB.
+    - **`m3.small`**: the default is only 20 GB. Choose a **custom disk size**
+      and enter **60**. The custom disk counts against your allocation's
+      *storage* quota, so you need 60 GB free there, on top of any volume for
+      your data.
+
+    Your data doesn't belong on this disk. It goes on a volume, which is next.
 
 **SSH public key**
 :   Optional. Add one if you already have a key and want to use `rsync` or
@@ -177,6 +180,13 @@ the tab for now; you'll come back to it in Part 3.
 
 ## Common problems
 
+??? failure "It says the root disk isn't big enough for the image"
+
+    You picked `m3.small` with its standard 20 GB disk. Choose a **custom disk
+    size** of 60 GB, or pick `m3.medium`. If a custom size isn't possible
+    because the storage quota is used up, delete volumes you no longer need, or
+    use `m3.medium`, whose disk doesn't count against that quota.
+
 ??? failure "The instance is stuck in Building for more than 20 minutes"
 
     Check the status message beneath it. If it mentions quota, you've hit a
@@ -196,9 +206,13 @@ the tab for now; you'll come back to it in Part 3.
 ??? question "Can I resize the instance later?"
 
     Yes — Exosphere has a **Resize** action on the instance. It reboots the
-    instance, and your dashboard comes back automatically afterwards. Resizing
-    up is straightforward; resizing down is sometimes refused if the root disk
-    doesn't fit the smaller flavor.
+    instance, and your dashboard comes back automatically afterwards. When it's
+    done, Exosphere asks you to confirm the new size: check your dashboard
+    first, then choose **Confirm resize**.
+
+    Resizing changes the processors and memory. A custom-size disk stays the
+    size you gave it. Going from `m3.medium` to `m3.small` can be refused,
+    because the smaller flavor's own disk is only 20 GB.
 
 ---
 

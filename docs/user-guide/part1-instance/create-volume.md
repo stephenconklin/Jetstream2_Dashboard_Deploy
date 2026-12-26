@@ -85,7 +85,8 @@ Two things worth knowing:
 ??? failure "Create is greyed out, or it says I'm over quota"
 
     Allocations have a storage quota separate from the compute one, covering
-    both total gigabytes and number of volumes. Exosphere shows both on your
+    both total gigabytes and number of volumes. An `m3.small` with a 60 GB
+    custom disk uses 60 GB of it. Exosphere shows both on your
     allocation page.
 
     Delete volumes you no longer need, or request a quota increase through

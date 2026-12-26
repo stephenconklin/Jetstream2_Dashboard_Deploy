@@ -16,7 +16,8 @@ it. No login, no VPN, no Jetstream2 account needed.
 
 The address is **stable for the life of the instance**. Rebooting doesn't change
 it, republishing doesn't change it, resizing doesn't change it. Deleting the
-instance does.
+instance loses it, and so can shelving it, unless you
+[untick one box](#pausing-it-to-save-your-allocation).
 
 !!! tip "Where to find it again"
 
@@ -196,12 +197,41 @@ Every few months:
 - [ ] Check **Storage** on the Manage tab; press **Free up space** if tight
 - [ ] Check **Restarts** in Details — a high number means it's been struggling
 
+### Pausing it to save your allocation
+
+An instance is charged by its state, not by how busy it is. Jetstream2's
+[rates](https://docs.jetstream-cloud.org/general/access/):
+
+| State | Charged |
+|---|---|
+| On, whether or not anyone is visiting | Full rate |
+| Suspended | 75% |
+| Stopped (shut down) | 50% |
+| **Shelved** | **Nothing** |
+
+So if nobody needs the dashboard for a few weeks, **shelve** the instance:
+Exosphere → your instance → **Actions** → **Shelve**. It keeps everything on
+its disk. The dashboard is offline until you choose **Unshelve**, which takes a
+few minutes, and then starts again by itself.
+
+!!! warning "Keep your address"
+
+    When you shelve, Exosphere offers to **release the IP address**, and that
+    box is **ticked to begin with**. Leave it ticked and your dashboard comes
+    back at a *different* address: every link you've shared stops working, and
+    a domain name has to be pointed at the new one. **Untick it** if you'll
+    want the same address again.
+
+Volumes, and a custom-size disk, still count against your storage allocation
+while the instance is shelved.
+
 ### Shutting it down for good
 
 When you're finished with a dashboard:
 
-1. **Shut down the instance** in Exosphere. Billing stops. The volume and the
-   instance both still exist, so you can start it again later.
+1. **Shelve the instance** in Exosphere. Billing for it stops, and you can
+   still [bring it back](#pausing-it-to-save-your-allocation) if you change your
+   mind.
 2. **Delete the instance** when you're sure. This frees the IP address, and the
    address is gone for good.
 3. **Delete the volume separately** if you no longer need the data. Deleting

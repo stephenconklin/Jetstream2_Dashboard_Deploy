@@ -59,22 +59,23 @@ visitor can see. Don't build a feature that echoes the key back.
 
 Your allocation is charged for **instance time**, whether or not anyone is
 using your dashboard. An `m3.small` costs 2 service units per hour, roughly
-1,500 SU/month. An Explore allocation of 100,000 SU covers that for years.
+1,500 SU/month, so 100,000 SU covers that for years.
 
-Volumes are charged separately and much more cheaply, by reserved size.
+Volumes are charged separately, by reserved size, to your storage allocation.
 
 ### Does stopping the dashboard save money?
 
 **No.** The **Stop** button stops your dashboard; the instance keeps running
-and keeps being charged. To stop the charge, shut down the *instance* in
-Exosphere.
+and keeps being charged. To stop the charge, **shelve** the *instance* in
+Exosphere. Shutting it down only halves it. Before you shelve, read
+[how to keep your address](../part3-deploy/share-your-dashboard.md#pausing-it-to-save-your-allocation).
 
 ### How big an instance do I need?
 
-Start with `m3.small` (2 vCPU, 6 GB). It handles most dashboards and most
-audiences.
+Start with `m3.small` (2 vCPU, 6 GB) and a custom 60 GB disk. It handles most
+dashboards and most audiences.
 
-Go to `m3.medium` (8 vCPU, 30 GB) if:
+Go to `m3.medium` (8 vCPU, 30 GB, 60 GB disk included) if:
 
 - Your dashboard loads more than about 2 GB into memory
 - It's an R geospatial project (builds are much faster with more cores)
@@ -227,8 +228,9 @@ Yes, and it's the only route to `https://`. See
 
 ### Will the address change?
 
-Not while the instance exists. Reboots, republishes and resizes all preserve
-it. Deleting the instance releases it.
+Not from reboots, republishes or resizes. Deleting the instance releases it, and
+so does *shelving* it, unless you
+[untick the box that does so](../part3-deploy/share-your-dashboard.md#pausing-it-to-save-your-allocation).
 
 ### Can I move my dashboard to a different instance?
 
@@ -275,6 +277,6 @@ running dashboard is unaffected until you do.
 ### Something's wrong that isn't covered anywhere
 
 - Dashboard problems → [When something goes wrong](troubleshooting.md), then
-  the project's [GitHub issues](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/issues)
+  [ask for help](troubleshooting.md#asking-for-help)
 - Instance, volume, allocation problems →
   [help@jetstream-cloud.org](mailto:help@jetstream-cloud.org)

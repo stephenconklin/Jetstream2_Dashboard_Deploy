@@ -102,9 +102,11 @@ The result:
 
 ## Getting help
 
-If something breaks, the application has a **Save a report to send for help**
-button on its **Manage** tab. That file contains everything a helper needs. See
-[When something goes wrong](help/troubleshooting.md).
+If something breaks, start with
+[When something goes wrong](help/troubleshooting.md). If that doesn't settle it,
+[Asking for help](help/troubleshooting.md#asking-for-help) says who to ask and what
+to send. The application's **Save a report to send for help** button, on its
+**Manage** tab, collects most of it for you.
 
 For questions about Jetstream2 itself — allocations, quotas, instances that
 won't start — the Jetstream2 team is at

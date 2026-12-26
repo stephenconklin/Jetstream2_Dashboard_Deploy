@@ -181,8 +181,9 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
     If it happens repeatedly, the instance's root disk is too small for your
     project — R geospatial images are 8 GB or more before the build cache, and
-    each R version a project uses brings its own. Ask for a bigger root disk
-    when creating the instance, or resize.
+    each R version a project uses brings its own. Create a new instance with a
+    bigger custom disk and publish there. Resizing won't help: no `m3` size
+    comes with more than 60 GB, and a custom disk keeps its size.
 
 ??? failure "`fatal error: <something>.h: No such file or directory`"
 
@@ -489,7 +490,17 @@ Common ones are covered in [Part 1](../part1-instance/create-instance.md#common-
 
 ## Asking for help
 
-Do this before you write the email:
+### Who to ask
+
+| About | Ask |
+|---|---|
+| This guide, the **Deploy My Dashboard** application, or publishing | Open an issue on [GitHub](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/issues) (needs a free account) |
+| The same, if you're a **UMCES** researcher | A GitHub issue, or contact G Burch Fisher or Stephen Conklin directly |
+| Jetstream2: allocations, quotas, instances or volumes that won't start | [help@jetstream-cloud.org](mailto:help@jetstream-cloud.org) |
+
+### What to send
+
+Before you write:
 
 1. Manage tab → **Save a report to send for help**
 2. Note the file path it gives you (in `~/dashboard-deploy-logs/`)
@@ -501,6 +512,13 @@ Then include:
 - **What you'd changed** since it last worked, if it ever did
 - **The framework** — R Shiny, Dash, Python Shiny, Streamlit
 - **The report file**, attached
+
+!!! warning "GitHub issues are public"
+
+    Read the report and any log before attaching them. They include your
+    server's address, visitors' IP addresses, and whatever your app printed,
+    which could be data, file names or a password. Delete anything you
+    wouldn't put on a web page.
 
 The report contains the health verdict, disk figures, what's running, the
 nginx configuration and error log, and your app's own output — which is most of

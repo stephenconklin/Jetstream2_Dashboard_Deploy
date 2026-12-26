@@ -685,6 +685,8 @@ Don't skip the second script: an image is copied to every server made from it. I
 
 It installs `python3-tk` (**not** part of `python3` on Ubuntu — without it the desktop icon silently does nothing), `policykit-1`, `zenity`, `xdg-utils` and the transfer tools; clones this repo; installs the desktop launcher to both the applications menu and `~/Desktop` with the executable bit *and* GNOME's "trusted" flag; installs `persist_mount.sh` to `/usr/local/libexec`; adds an SSH login banner; and pre-pulls the base images: Python 3.11, and R 4.4.1 (the default) and 4.5.1, each plain and geospatial. That last one matters: `rocker/geospatial` is several GB (about 7 GB on disk for each R version), and pulling it during a researcher's first publish looks like a ten-minute hang.
 
+Build it on an `m3.medium` with its standard 60 GB disk, on Ubuntu 24.04. Then, in Horizon (**Edit Image**), set the image's **minimum disk** to 60 GB, so Exosphere refuses a disk too small for it, and its visibility to **community** when it's ready for everyone. Jetstream2 allows **public** only for its own featured images.
+
 To refresh the image, start a new instance from the current one and run both scripts again.
 
 ---

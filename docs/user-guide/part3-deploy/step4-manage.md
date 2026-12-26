@@ -99,8 +99,8 @@ Buttons that can't do anything right now are greyed out: **Restart** and
         you press **Start**. It will not quietly come back on its own.
 
     Stopping does not save you money — the instance is what's billed, and it's
-    still running. To stop being charged, shut down the *instance* in
-    Exosphere.
+    still running. To stop being charged, shelve the *instance* in Exosphere:
+    [how, and how to keep your address](share-your-dashboard.md#pausing-it-to-save-your-allocation).
 
 **Publish again**
 :   Rebuilds from your current code and republishes. Your existing dashboard
@@ -294,7 +294,7 @@ always an empty or wrong data folder.
   <figcaption>The "Report saved" dialog naming the file path.</figcaption>
 </figure>
 
-Press this before emailing anyone. It writes a single file containing the
+Press this before asking anyone for help. It writes a single file containing the
 health verdict, disk figures, what's running, the proxy configuration, the web
 server's recent errors, and your app's own log.
 
@@ -302,7 +302,8 @@ It gathers nothing you couldn't read yourself on this tab — it exists so that
 asking for help is one button instead of six commands read out over email.
 
 The file lands in `~/dashboard-deploy-logs/`, and the dialog offers to open the
-folder. Attach it to your email.
+folder. [Asking for help](../help/troubleshooting.md#asking-for-help) says who to
+send it to.
 
 ---
 

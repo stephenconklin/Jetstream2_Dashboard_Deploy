@@ -91,8 +91,8 @@ These come from Exosphere in a browser, not from the instance.
 | # | Filename | What must be visible |
 |---|---|---|
 | 1 | `p1-exosphere-home.png` | Exosphere home after login, showing the allocation card(s). Close the "Office hours" banner first. (The **Create** button is on the allocation's own page, not here) |
-| 2 | `p1-choose-image.png` | The image chooser with the Dashboard Deploy image selected; the search box and the Public / Shared-with-me tabs both in frame |
-| 3 | `p1-create-instance-form.png` | The Create Instance form: **Name**, **Flavor**, **Enable web desktop** (ticked), and the disk-size slider. Annotate the web-desktop checkbox — it's the setting people miss |
+| 2 | `p1-choose-image.png` | The image chooser with the Dashboard Deploy image selected; the **By Image** tab and the search box, containing `Dashboard-Deploy`, both in frame |
+| 3 | `p1-create-instance-form.png` | The Create Instance form: **Name**, **Flavor**, **Enable web desktop** (ticked), and the custom root disk size set to 60 GB. Annotate the web-desktop checkbox — it's the setting people miss |
 | 4 | `p1-instance-building.png` | The instance list with the new instance in **Building**, showing its progress message |
 | 5 | `p1-instance-ready.png` | The instance detail page in **Ready**, showing the IP address and the **Web Desktop** action. Redact or substitute the IP |
 | 6 | `p1-create-volume.png` | The Create Volume form with **Name** and **Size** filled in |
