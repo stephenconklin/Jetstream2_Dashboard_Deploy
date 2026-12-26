@@ -967,13 +967,18 @@ class DataTab(ttk.Frame):
             self.persist_row.grid_forget()
             return
 
-        state = backend.mount_is_persisted(loc.uuid, loc.path)
-        if state is True:
+        state, where = backend.mount_persistence(loc.uuid, loc.path)
+        if state == "persisted":
             self.persist_note.set(
                 "This volume is already set to reconnect automatically after "
                 "a reboot.")
             self.persist_btn.grid_remove()
-        elif state is False:
+        elif state == "elsewhere":
+            self.persist_note.set(
+                f"This volume reconnects after a reboot, but at {where} rather "
+                "than here. Choose your data from that folder instead.")
+            self.persist_btn.grid_remove()
+        elif state == "not-persisted":
             self.persist_note.set(
                 "This volume is mounted now, but will NOT reconnect by itself "
                 "after the instance reboots — your dashboard would restart "
@@ -1777,6 +1782,10 @@ class ManageTab(ttk.Frame):
         "points_elsewhere": "{domain} points to {resolves_to}, not this server "
                             "({public_ip}). Its A record needs to say {public_ip}. "
                             "A change can take up to an hour to appear.",
+        "ipv6_elsewhere": "{domain} also has an IPv6 (AAAA) record, pointing to "
+                          "{resolves_to}, which isn't this server. Ask whoever "
+                          "manages your domain to delete the AAAA record and keep "
+                          "the A record.",
         "public_ip_unknown": "Couldn't work out this server's public address to "
                              "compare with. It may not have internet access right "
                              "now; try again in a minute.",

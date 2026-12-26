@@ -12,8 +12,9 @@
 # `build_and_run.sh --dry-run --porcelain`:
 #   domain=<the name, lower-cased>
 #   domain_ok=1|0
-#   reason=ok|empty|invalid_name|is_ip|not_resolving|points_elsewhere|public_ip_unknown
-#   resolves_to=<space-separated IPv4 addresses the name has, or empty>
+#   reason=ok|empty|invalid_name|is_ip|not_resolving|points_elsewhere|ipv6_elsewhere|public_ip_unknown
+#   resolves_to=<space-separated IPv4 addresses the name has, or empty; for
+#               ipv6_elsewhere, the IPv6 addresses that point elsewhere>
 #   public_ip=<this instance's public IPv4, or empty>
 #
 # Why a check at all, before asking Let's Encrypt: a name that doesn't point
@@ -53,6 +54,36 @@ domain_name_is_valid() {
   [[ "$name" =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$ ]]
 }
 
+# This machine's own addresses, one per line. Loopback is matched separately.
+_own_addresses() { hostname -I 2>/dev/null | tr ' ' '\n' | grep . || true; }
+
+# Addresses $1 has in family $2 (4 or 6), space-separated.
+#
+# getent rather than dig, which isn't installed on a stock Ubuntu image; it
+# also honours /etc/hosts, which is how the local test machine fakes a name.
+# But a machine answers its *own* hostname itself, with a loopback or private
+# address, whatever public DNS says — so a name that is also this instance's
+# hostname would look as if it pointed elsewhere. When an answer is one of our
+# own and isn't the public address, ask DNS proper, skipping local answers.
+_domain_addresses() {
+  local name="$1" family="$2" found addr own local_answer=0
+  found="$(getent "ahostsv$family" "$name" 2>/dev/null | awk '{print $1}' \
+             | grep -v '^::ffff:' | sort -u || true)"
+  own="$(_own_addresses)"
+  for addr in $found; do
+    [[ "$addr" == "$DOMAIN_PUBLIC_IP" ]] && continue
+    if [[ "$addr" == 127.* || "$addr" == "::1" || "$addr" == fe80:* ]] \
+       || grep -qxF -- "$addr" <<<"$own"; then
+      local_answer=1
+    fi
+  done
+  if [[ "$local_answer" -eq 1 ]] && command -v resolvectl >/dev/null 2>&1; then
+    found="$(resolvectl query "-$family" --synthesize=no --legend=no "$name" 2>/dev/null \
+               | grep -oE '([0-9]+\.){3}[0-9]+|[0-9a-fA-F]*:[0-9a-fA-F]*:[0-9a-fA-F:]+' | sort -u || true)"
+  fi
+  tr '\n' ' ' <<<"$found" | sed 's/ *$//'
+}
+
 # Sets DOMAIN, DOMAIN_OK, DOMAIN_REASON, DOMAIN_RESOLVES_TO, DOMAIN_PUBLIC_IP.
 # Never fails its caller: everything is guarded, since callers run under
 # `set -euo pipefail`.
@@ -73,18 +104,11 @@ check_domain() {
     DOMAIN_REASON="invalid_name"; return 0
   fi
 
-  # getent rather than dig, which isn't installed on a stock Ubuntu image;
-  # it also honours /etc/hosts, which is how the local test machine fakes a
-  # name. IPv4 only: the certificate check Let's Encrypt makes is about
-  # whether the name reaches this instance, and Jetstream2 floating IPs are
-  # IPv4.
-  DOMAIN_RESOLVES_TO="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
-  DOMAIN_RESOLVES_TO="${DOMAIN_RESOLVES_TO% }"
+  DOMAIN_PUBLIC_IP="$(lookup_public_ip)"
+  DOMAIN_RESOLVES_TO="$(_domain_addresses "$DOMAIN" 4)"
   if [[ -z "$DOMAIN_RESOLVES_TO" ]]; then
     DOMAIN_REASON="not_resolving"; return 0
   fi
-
-  DOMAIN_PUBLIC_IP="$(lookup_public_ip)"
   if [[ -z "$DOMAIN_PUBLIC_IP" ]]; then
     DOMAIN_REASON="public_ip_unknown"; return 0
   fi
@@ -97,6 +121,19 @@ check_domain() {
       DOMAIN_REASON="points_elsewhere"; return 0
     fi
   done
+
+  # Jetstream2 floating IPs are IPv4, but Let's Encrypt (and most browsers)
+  # try IPv6 first when a name has it. A leftover AAAA record therefore fails
+  # the certificate, with an error that mentions neither DNS nor IPv6.
+  local own elsewhere=""
+  own="$(_own_addresses)"
+  for ip in $(_domain_addresses "$DOMAIN" 6); do
+    grep -qxF -- "$ip" <<<"$own" || elsewhere+="$ip "
+  done
+  if [[ -n "$elsewhere" ]]; then
+    DOMAIN_RESOLVES_TO="${elsewhere% }"
+    DOMAIN_REASON="ipv6_elsewhere"; return 0
+  fi
   DOMAIN_OK=1
   DOMAIN_REASON="ok"
 }
@@ -111,6 +148,7 @@ domain_reason_text() {
     invalid_name)      echo "\"$DOMAIN\" isn't a valid domain name. Use just the name, such as dashboard.example.org, without https:// or a path." ;;
     not_resolving)     echo "$DOMAIN doesn't resolve yet. Check the DNS record exists; a new record can take up to an hour to appear." ;;
     points_elsewhere)  echo "$DOMAIN points to $DOMAIN_RESOLVES_TO, not this server ($DOMAIN_PUBLIC_IP). Change its DNS record to $DOMAIN_PUBLIC_IP; changes can take up to an hour to appear." ;;
+    ipv6_elsewhere)    echo "$DOMAIN also has an IPv6 (AAAA) record pointing to $DOMAIN_RESOLVES_TO, which isn't this server. Delete the AAAA record and keep the A record; changes can take up to an hour to appear." ;;
     public_ip_unknown) echo "Couldn't find this server's public IP address to compare with, which usually means no outbound internet access." ;;
     *)                 echo "$DOMAIN: $DOMAIN_REASON" ;;
   esac

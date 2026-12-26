@@ -169,6 +169,14 @@ How it fits together:
   publish check probe `https://<name>/` on this machine (`curl --resolve
   <name>:443:127.0.0.1`), which also validates the certificate.
   `/_deploy/health` stays on plain HTTP in both modes.
+- **IPv6 records count too.** Let's Encrypt tries a name's AAAA record before
+  its A record, and Jetstream2's public addresses are IPv4 only, so a leftover
+  AAAA record is reported (`ipv6_elsewhere`) before a certificate is requested.
+- **A certificate on disk is only used if browsers would accept it.** An expired
+  one, or one from a test server when `CERTBOT_SERVER` is empty, is replaced.
+- **The setting is saved last.** `--set-domain` and `--clear-domain` write
+  `SERVER_NAME` once nginx is serving the result, and don't touch apt on a
+  provisioned instance, so a failure leaves the old address working.
 - **The email is optional.** Let's Encrypt no longer sends expiry reminders,
   and renewal is automatic.
 - `CERTBOT_SERVER` in `deploy.env` selects the ACME server — Let's Encrypt

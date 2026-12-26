@@ -59,6 +59,7 @@ source "$SCRIPT_DIR/lib/domain.sh"
 # For host_apt(), which waits for Ubuntu's own updates instead of failing.
 source "$SCRIPT_DIR/lib/host_apt.sh"
 
+ORIGINAL_ARGS="$*"
 MODE="full"
 ASSUME_YES=0
 PROJECT_DIR=""
@@ -114,7 +115,7 @@ die()  { printf '\n%sFAILED%s %s\n\n' "$C_ERR" "$C_OFF" "$*" >&2; exit 1; }
 # ---------------------------------------------------------------------------
 step "Preflight"
 
-[[ $EUID -eq 0 ]] || die "Must run as root:  sudo $0${*:+ $*}"
+[[ $EUID -eq 0 ]] || die "Must run as root:  sudo $0${ORIGINAL_ARGS:+ $ORIGINAL_ARGS}"
 
 # Package installs never have a terminal to ask questions on — the desktop
 # app runs this with none at all — so say so up front, before --set-domain's
@@ -303,6 +304,7 @@ ROLLBACK_FILES=("$PROXY_STATE_FILE" "$NGINX_SITE" "$NGINX_TLS_SNIPPET"
 ROLLBACK_DIR=""
 ROLLBACK_ARMED=0
 NGINX_WAS_INSTALLED=1
+NGINX_WAS_ACTIVE=0
 
 arm_rollback() {
   local f
@@ -311,6 +313,7 @@ arm_rollback() {
     if [[ -e "$f" || -L "$f" ]]; then cp -a --parents "$f" "$ROLLBACK_DIR"; fi
   done
   command -v nginx >/dev/null 2>&1 || NGINX_WAS_INSTALLED=0
+  if systemctl is-active --quiet nginx 2>/dev/null; then NGINX_WAS_ACTIVE=1; fi
   ROLLBACK_ARMED=1
 }
 
@@ -343,7 +346,9 @@ on_exit() {
       # A new nginx would otherwise start at the next boot and compete with
       # the dashboard for port 80.
       if [[ "$NGINX_WAS_INSTALLED" -eq 0 ]] && command -v nginx >/dev/null 2>&1; then
-        systemctl disable nginx >/dev/null 2>&1
+        systemctl disable --now nginx >/dev/null 2>&1
+      elif [[ "$NGINX_WAS_ACTIVE" -eq 1 ]] && ! systemctl is-active --quiet nginx; then
+        systemctl start nginx >/dev/null 2>&1
       fi
       echo "    The proxy and nginx settings are back as they were before this run." >&2
     fi
@@ -360,9 +365,25 @@ trap 'exit 143' TERM
 # not the setting alone: a name whose certificate request failed keeps the
 # plain HTTP site, so the dashboard never ends up half-switched.
 tls_cert_ready() {
-  [[ -n "$SERVER_NAME" && "$ENABLE_TLS" == "yes" \
-     && -s "/etc/letsencrypt/live/$SERVER_NAME/fullchain.pem" \
-     && -s "/etc/letsencrypt/live/$SERVER_NAME/privkey.pem" ]]
+  [[ -n "$SERVER_NAME" && "$ENABLE_TLS" == "yes" ]] && cert_usable "$SERVER_NAME"
+}
+
+# Whether the certificate on disk for $1 is one browsers will accept: present,
+# not expired, and not left over from a rehearsal against a test server. The
+# last is only asked when real certificates are wanted (CERTBOT_SERVER empty),
+# so a real one is never rejected because someone is rehearsing.
+LETSENCRYPT_SERVER="https://acme-v02.api.letsencrypt.org/directory"
+cert_usable() {
+  local live="/etc/letsencrypt/live/$1"
+  [[ -s "$live/fullchain.pem" && -s "$live/privkey.pem" ]] || return 1
+  openssl x509 -checkend 0 -noout -in "$live/fullchain.pem" >/dev/null 2>&1 || return 1
+  ! cert_is_from_test_server "$1"
+}
+cert_is_from_test_server() {
+  local issued_by
+  [[ -z "$CERTBOT_SERVER" ]] || return 1
+  issued_by="$(sed -nE 's/^server[[:space:]]*=[[:space:]]*//p' "/etc/letsencrypt/renewal/$1.conf" 2>/dev/null || true)"
+  [[ -n "$issued_by" && "$issued_by" != "$LETSENCRYPT_SERVER" ]]
 }
 
 # Render the nginx site for "http" (today's config, byte for byte, which is
@@ -441,6 +462,11 @@ obtain_certificate() {
   if [[ -n "$CERTBOT_SERVER" ]]; then
     common+=(--server "$CERTBOT_SERVER")
   else
+    # --keep-until-expiring would keep a test certificate, and renewals
+    # remember the server it came from, so both have to be replaced.
+    if cert_is_from_test_server "$name"; then
+      common+=(--server "$LETSENCRYPT_SERVER" --force-renewal)
+    fi
     # The practice run guards production's failure allowance; it mustn't
     # become a single point of failure itself. On the first real instance
     # Let's Encrypt's validators all fetched the challenge (200), then the
@@ -531,6 +557,16 @@ fi
 if [[ ( -n "$SET_DOMAIN" || "$CLEAR_DOMAIN" -eq 1 ) && "$MODE" != "full" ]]; then
   die "--set-domain and --clear-domain can't be combined with --check or --remove-proxy."
 fi
+# Changing the name on a provisioned instance needs no packages, so it doesn't
+# touch apt at all: a busy or unreachable mirror is no reason for it to fail.
+DOMAIN_ONLY=0
+if [[ -n "$SET_DOMAIN" || "$CLEAR_DOMAIN" -eq 1 ]]; then
+  # The desktop app gives up on the whole run after 15 minutes.
+  APT_WAIT_SECONDS=300
+  if command -v docker >/dev/null 2>&1 && command -v nginx >/dev/null 2>&1; then
+    DOMAIN_ONLY=1
+  fi
+fi
 if [[ -n "$SET_DOMAIN" ]]; then
   step "Domain name"
   check_domain "$SET_DOMAIN"
@@ -547,7 +583,7 @@ if [[ -n "$SET_DOMAIN" ]]; then
   ensure_certbot || die "Couldn't install certbot (apt-get failed — see above). Nothing has
        been changed. Try again in a few minutes; if it keeps failing, the
        instance may not be able to reach Ubuntu's package mirror."
-  if [[ -s "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]]; then
+  if cert_usable "$DOMAIN"; then
     ok "a certificate for $DOMAIN is already here"
   elif obtain_certificate "$DOMAIN" "$SET_EMAIL"; then
     ok "certificate issued for $DOMAIN"
@@ -557,19 +593,17 @@ if [[ -n "$SET_DOMAIN" ]]; then
        still sees the old one, or port 80 is blocked in the Jetstream2 security
        group. Nothing has been changed; the dashboard is still on its old address."
   fi
-  set_deploy_env_key SERVER_NAME "$DOMAIN"
-  [[ -n "$SET_EMAIL" ]] && set_deploy_env_key CERTBOT_EMAIL "$SET_EMAIL"
+  # In memory only for now: deploy.env is written once nginx is serving the
+  # new name, so a run that fails before then leaves the setting as it was.
   SERVER_NAME="$DOMAIN"
   [[ -n "$SET_EMAIL" ]] && CERTBOT_EMAIL="$SET_EMAIL"
   TLS_OK="yes"
-  ok "deploy.env now names $DOMAIN — serving it over HTTPS below"
 elif [[ "$CLEAR_DOMAIN" -eq 1 ]]; then
   step "Domain name"
-  set_deploy_env_key SERVER_NAME ""
   SERVER_NAME=""
   TLS_OK="no"
-  ok "domain name cleared — the site goes back to http://<this server's IP>/ below
-         (any certificate is kept, so setting the name again is quick)"
+  note "going back to http://<this server's IP>/ below (any certificate is kept,
+         so setting the name again is quick)"
 fi
 
 # ---------------------------------------------------------------------------
@@ -615,7 +649,8 @@ if [[ "$MODE" == "check" ]]; then
       warn "a certificate is here but the site isn't using it yet — re-run bootstrap.sh"
     fi
   else
-    warn "$SERVER_NAME is set but has no certificate yet, so the site is plain HTTP.
+    warn "$SERVER_NAME is set but has no certificate browsers accept (none yet, expired,
+         or from a test server). Re-run bootstrap.sh to get one.
          Check it with: ./deploy/lib/domain.sh $SERVER_NAME"
   fi
 
@@ -673,11 +708,15 @@ fi
 # ---------------------------------------------------------------------------
 step "Base packages"
 APT_FAILED="Installing packages failed (apt's reason is above). Fix that and re-run."
-host_apt_use_https_if_needed
-host_apt update -qq || die "$APT_FAILED"
-# iproute2 provides `ss`, used above and by the port-conflict check below.
-host_apt install -y -qq ca-certificates curl git gnupg lsb-release iproute2 || die "$APT_FAILED"
-ok "base packages present"
+if [[ "$DOMAIN_ONLY" -eq 1 ]]; then
+  note "not needed to change the domain name"
+else
+  host_apt_use_https_if_needed
+  host_apt update -qq || die "$APT_FAILED"
+  # iproute2 provides `ss`, used above and by the port-conflict check below.
+  host_apt install -y -qq ca-certificates curl git gnupg lsb-release iproute2 || die "$APT_FAILED"
+  ok "base packages present"
+fi
 
 step "Docker Engine"
 if command -v docker >/dev/null 2>&1; then
@@ -740,9 +779,21 @@ fi
 # ---------------------------------------------------------------------------
 step "Swapfile (${SWAP_SIZE})"
 if [[ "$SWAP_SIZE" == "0" ]]; then
-  skip "disabled in deploy.env"
-elif swapon --show 2>/dev/null | grep -q '/swapfile'; then
-  skip "/swapfile active"
+  if swapon --show=NAME --noheadings 2>/dev/null | grep -qx '/swapfile'; then
+    note "SWAP_SIZE is 0, but /swapfile is in use and was left alone. To remove it:
+         sudo swapoff /swapfile && sudo rm /swapfile && sudo sed -i '\\|^/swapfile|d' /etc/fstab"
+  else
+    note "off in deploy.env"
+  fi
+elif swapon --show=NAME --noheadings 2>/dev/null | grep -qx '/swapfile'; then
+  have_mb=$(( $(stat -c %s /swapfile) / 1048576 ))
+  want_mb=$(( $(numfmt --from=iec "${SWAP_SIZE^^}" 2>/dev/null || echo 0) / 1048576 ))
+  if [[ "$want_mb" -gt 0 && "$have_mb" -ne "$want_mb" ]]; then
+    note "/swapfile is ${have_mb}MB, not SWAP_SIZE=$SWAP_SIZE; it isn't resized while in use.
+         To change it: sudo swapoff /swapfile, then run this again"
+  else
+    skip "/swapfile active"
+  fi
 else
   # Never fill the disk to make swap: a full root disk breaks Docker, the logs
   # and a dashboard that was running fine. 2 GB stays free after it.
@@ -946,10 +997,11 @@ elif ss -tlnp 2>/dev/null | grep -q ':80 ' && ! ss -tlnp 2>/dev/null | grep ':80
 else
   ok "port 80 free"
 fi
-ROLLBACK_ARMED=0
 
 systemctl enable nginx >/dev/null 2>&1 || true
-systemctl restart nginx
+systemctl restart nginx \
+  || die "nginx didn't start. See: systemctl status nginx"
+ROLLBACK_ARMED=0
 ok "nginx serving :80 -> 127.0.0.1:$APP_HOST_PORT"
 
 sleep 1
@@ -964,6 +1016,15 @@ fi
 # read to show https://<name>/ as the address.
 if [[ "$SITE_MODE" == "https" ]]; then
   sed -i 's|^PUBLIC_SCHEME=.*|PUBLIC_SCHEME=https|' "$PROXY_STATE_FILE"
+fi
+# Likewise the setting itself, now that the site it describes is up.
+if [[ -n "$SET_DOMAIN" ]]; then
+  set_deploy_env_key SERVER_NAME "$SERVER_NAME"
+  [[ -z "$SET_EMAIL" ]] || set_deploy_env_key CERTBOT_EMAIL "$SET_EMAIL"
+  ok "deploy.env now names $SERVER_NAME"
+elif [[ "$CLEAR_DOMAIN" -eq 1 ]]; then
+  set_deploy_env_key SERVER_NAME ""
+  ok "domain name cleared in deploy.env"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1030,8 +1091,11 @@ if [[ "$ENABLE_AUTOHEAL" == "yes" ]]; then
     warn "could not start the autoheal sidecar (no network for the image pull?).
          Not fatal — health checks still work, nothing restarts automatically."
   fi
+elif docker inspect "$AUTOHEAL_CONTAINER" >/dev/null 2>&1; then
+  docker rm -f "$AUTOHEAL_CONTAINER" >/dev/null
+  ok "off in deploy.env — stopped and removed the one that was running"
 else
-  skip "disabled in deploy.env"
+  note "off in deploy.env"
 fi
 
 # ---------------------------------------------------------------------------
@@ -1054,6 +1118,9 @@ if [[ "$ENABLE_UFW" == "yes" ]]; then
     ok "ufw enabled (SSH + nginx only)"
     warn "CONFIRM SSH ACCESS FROM A SECOND TERMINAL before closing this one."
   fi
+elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then
+  # Possibly somebody's own rules, so never switched off on their behalf.
+  note "ENABLE_UFW is \"no\", but ufw is on and was left alone. To turn it off: sudo ufw disable"
 else
   note "ufw off (opt-in in deploy.env); the desktop's VNC ports are closed below regardless"
 fi
@@ -1072,7 +1139,15 @@ fi
 # ---------------------------------------------------------------------------
 step "Desktop VNC ports"
 if [[ "$PROTECT_VNC" != "yes" ]]; then
-  skip "disabled in deploy.env"
+  if [[ -x "$VNC_FIREWALL_BIN" && "$("$VNC_FIREWALL_BIN" status 2>/dev/null)" == "active" ]] \
+     || systemctl is-enabled --quiet "$VNC_FIREWALL_UNIT" 2>/dev/null; then
+    systemctl disable --now "$VNC_FIREWALL_UNIT" >/dev/null 2>&1 || true
+    "$VNC_FIREWALL_BIN" remove || true
+    warn "off in deploy.env — removed the rules. VNC ports are now open to anyone your
+         security group lets in."
+  else
+    note "off in deploy.env"
+  fi
 else
   install -D -m 0755 -o root -g root "$SCRIPT_DIR/lib/vnc_firewall.sh" "$VNC_FIREWALL_BIN"
   cat > "/etc/systemd/system/$VNC_FIREWALL_UNIT" <<UNIT
@@ -1100,6 +1175,12 @@ UNIT
   else
     warn "couldn't apply the VNC port rules — see: systemctl status $VNC_FIREWALL_UNIT"
   fi
+fi
+
+# The researcher image keeps a root-owned copy of this, which the desktop app
+# prefers over the checkout's, so refresh it or fixes there never take effect.
+if [[ -f /usr/local/libexec/persist_mount.sh ]]; then
+  install -m 0755 -o root -g root "$SCRIPT_DIR/lib/persist_mount.sh" /usr/local/libexec/persist_mount.sh
 fi
 
 # ---------------------------------------------------------------------------

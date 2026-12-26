@@ -738,19 +738,23 @@ def _persist_mount_path() -> Path:
     return PERSIST_MOUNT_SYSTEM if PERSIST_MOUNT_SYSTEM.exists() else PERSIST_MOUNT
 
 
-def mount_is_persisted(uuid: str, mountpoint: str) -> bool | None:
-    """Whether this volume already remounts at boot. None if unknown.
+def mount_persistence(uuid: str, mountpoint: str) -> tuple[str, str]:
+    """How this volume behaves at boot: (state, folder).
+
+    State is "persisted", "elsewhere" (it remounts, but at the returned
+    folder rather than this one), "not-persisted", or "" if unknown.
 
     Runs the unprivileged --check path so the GUI can display current state
     without provoking a password prompt merely to ask a question.
     """
     script = _persist_mount_path()
     if not script.exists() or not uuid:
-        return None
+        return "", ""
     proc = _run([str(script), "--check", uuid, mountpoint], timeout=20)
     if proc.returncode != 0:
-        return None
-    return "status=persisted" in proc.stdout
+        return "", ""
+    facts = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+    return facts.get("status", ""), facts.get("where", "")
 
 
 def _run_as_root(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
@@ -821,7 +825,7 @@ def check_domain(name: str) -> dict[str, str]:
     Read-only and unprivileged, so the app can check as often as it likes
     before anything is changed. Keys: domain, domain_ok ("1"/"0"), reason
     (an enum: ok, empty, invalid_name, is_ip, not_resolving,
-    points_elsewhere, public_ip_unknown), resolves_to, public_ip.
+    points_elsewhere, ipv6_elsewhere, public_ip_unknown), resolves_to, public_ip.
     """
     proc = _run(["bash", str(DOMAIN_CHECK), "--porcelain", name.strip()], timeout=30)
     out: dict[str, str] = {}

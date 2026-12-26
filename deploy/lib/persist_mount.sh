@@ -15,9 +15,10 @@
 #
 # Two safety properties are non-negotiable:
 #   * `nofail` — so a detached or renamed volume never blocks boot.
-#   * validate then roll back — the new fstab is verified with
-#     `findmnt --verify` and `mount -a`, and restored from backup if either
-#     complains, so a bad entry never survives this script.
+#   * validate, then swap in, then test — the new line is checked with
+#     `findmnt --verify` before /etc/fstab is touched, the finished file is
+#     moved into place in one step, and the original is put back if the mount
+#     fails or this script is interrupted before it has finished.
 set -euo pipefail
 
 usage() {
@@ -40,29 +41,46 @@ FSTAB="${PERSIST_MOUNT_FSTAB:-/etc/fstab}"
 #                                  the default device timeout at boot
 MOUNT_OPTS="defaults,nofail,x-systemd.device-timeout=10s"
 
-# Is this UUID or mountpoint already in fstab? Printing what's there and
-# succeeding matters: a researcher who isn't sure whether it worked will
-# press the button again, and appending a second entry for the same volume
-# must not be the result.
-existing_entry() {
-  local uuid="$1" mountpoint="$2"
-  [[ -r "$FSTAB" ]] || return 1
-  awk -v uuid="UUID=$uuid" -v mp="$mountpoint" '
-    /^[[:space:]]*#/ { next }
-    NF >= 2 && ($1 == uuid || $2 == mp) { print; found = 1 }
-    END { exit(found ? 0 : 1) }
-  ' "$FSTAB"
+# How fstab already treats this volume. Both the volume and the folder have to
+# match for it to be set up: a line for the same folder naming another volume
+# (one since deleted and replaced, typically) mounts nothing after a reboot,
+# silently, because of nofail. Prints one of:
+#   persisted        this volume, at this folder
+#   elsewhere <dir>  this volume, at another folder
+#   stale            this folder, for a volume that isn't attached any more
+#   taken            this folder, for something else that IS here
+#   not-persisted    neither
+fstab_state() {
+  local uuid="$1" mountpoint="$2" other
+  [[ -r "$FSTAB" ]] || { echo "not-persisted"; return 0; }
+  if awk -v u="UUID=$uuid" -v m="$mountpoint" \
+       '$1 == u && $2 == m { f = 1 } END { exit !f }' "$FSTAB"; then
+    echo "persisted"; return 0
+  fi
+  other="$(awk -v u="UUID=$uuid" '$1 == u { print $2; exit }' "$FSTAB")"
+  [[ -z "$other" ]] || { echo "elsewhere $other"; return 0; }
+  other="$(awk -v m="$mountpoint" '!/^[[:space:]]*#/ && $2 == m { print $1; exit }' "$FSTAB")"
+  if [[ -z "$other" ]]; then
+    echo "not-persisted"
+  # by-uuid links rather than blkid, which needs root to see every device.
+  elif [[ "$other" == UUID=* && ! -e "/dev/disk/by-uuid/${other#UUID=}" ]]; then
+    echo "stale"
+  else
+    echo "taken"
+  fi
 }
 
 # --check runs unprivileged so the GUI can report the current state without
-# provoking a password prompt for a question.
+# provoking a password prompt for a question. A stale line reads as "not
+# persisted", since pressing the button is what puts it right.
 if [[ "${1:-}" == "--check" ]]; then
   [[ $# -eq 3 ]] || usage
-  if existing_entry "$2" "$3"; then
-    echo "status=persisted"
-  else
-    echo "status=not-persisted"
-  fi
+  state="$(fstab_state "$2" "$3")"
+  case "$state" in
+    persisted)   echo "status=persisted" ;;
+    elsewhere*)  echo "status=elsewhere"; echo "where=${state#elsewhere }" ;;
+    *)           echo "status=not-persisted" ;;
+  esac
   exit 0
 fi
 
@@ -96,50 +114,98 @@ if ! blkid -U "$UUID" >/dev/null 2>&1; then
 fi
 [[ -n "$FSTYPE" ]] || { echo "Filesystem type is required." >&2; exit 1; }
 
-if existing_entry "$UUID" "$MOUNTPOINT" >/dev/null; then
-  echo "Already set up to mount automatically — nothing to change:"
-  existing_entry "$UUID" "$MOUNTPOINT"
-  exit 0
+state="$(fstab_state "$UUID" "$MOUNTPOINT")"
+case "$state" in
+  persisted)
+    # A researcher who isn't sure whether it worked will press the button
+    # again; that must not append a second line.
+    echo "Already set up to mount automatically — nothing to change."
+    exit 0 ;;
+  elsewhere*)
+    echo "This volume is already set to mount automatically, at ${state#elsewhere }" >&2
+    echo "rather than $MOUNTPOINT. Use that folder for your data. Nothing was changed." >&2
+    exit 1 ;;
+  taken)
+    echo "$FSTAB already mounts something else at $MOUNTPOINT:" >&2
+    awk -v m="$MOUNTPOINT" '!/^[[:space:]]*#/ && $2 == m { print "  " $0 }' "$FSTAB" >&2
+    echo "Nothing was changed." >&2
+    exit 1 ;;
+esac
+
+mounted_uuid="$(findmnt -nro UUID --mountpoint "$MOUNTPOINT" 2>/dev/null | head -1 || true)"
+if [[ -n "$mounted_uuid" && "$mounted_uuid" != "$UUID" ]]; then
+  echo "A different volume is mounted at $MOUNTPOINT right now. Nothing was changed." >&2
+  exit 1
 fi
 
+LINE="$(printf 'UUID=%s\t%s\t%s\t%s\t0\t2' "$UUID" "$MOUNTPOINT" "$FSTYPE" "$MOUNT_OPTS")"
 BACKUP="${FSTAB}.bak.$(date +%Y%m%d-%H%M%S)"
-cp -a "$FSTAB" "$BACKUP"
-echo "Backed up $FSTAB to $BACKUP"
+# In fstab's own folder, so the final mv is a rename: at every moment
+# /etc/fstab is either the whole old file or the whole new one.
+NEW="$(mktemp "${FSTAB}.new.XXXXXX")"
+ONLY="$(mktemp)"
+SWAPPED=0
+finish() {
+  local rc=$?
+  trap - EXIT
+  rm -f "$NEW" "$ONLY"
+  if [[ "$SWAPPED" -eq 1 ]]; then
+    echo "Putting the previous $FSTAB back (from $BACKUP)." >&2
+    cp -a "$BACKUP" "$NEW" && mv -f "$NEW" "$FSTAB"
+    systemctl daemon-reload 2>/dev/null || true
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 mkdir -p "$MOUNTPOINT"
 
-{
-  echo ""
-  echo "# Added by Jetstream2_Dashboard_Deploy on $(date -Is)"
-  printf '%s\t%s\t%s\t%s\t0\t2\n' "UUID=$UUID" "$MOUNTPOINT" "$FSTYPE" "$MOUNT_OPTS"
-} >>"$FSTAB"
-echo "Added:"
-printf '  UUID=%s\t%s\t%s\t%s\t0\t2\n' "$UUID" "$MOUNTPOINT" "$FSTYPE" "$MOUNT_OPTS"
-
-# Restore the previous file and undo systemd's view of it. Called on any
-# validation failure below.
-rollback() {
-  echo "Reverting $FSTAB from $BACKUP" >&2
-  cp -a "$BACKUP" "$FSTAB"
-  systemctl daemon-reload 2>/dev/null || true
-}
-
-if ! findmnt --verify --verbose; then
-  rollback
+# Check the new line by itself. Checking the whole file would blame it for any
+# old problem already in there, and refuse a good volume because of it.
+printf '%s\n' "$LINE" > "$ONLY"
+if ! findmnt --verify --verbose --tab-file "$ONLY"; then
   echo "The new line didn't pass validation, so nothing was changed." >&2
   exit 1
 fi
+if ! findmnt --verify --tab-file "$FSTAB" >/dev/null 2>&1; then
+  echo "Note: $FSTAB already has another line with a problem. It isn't about this"
+  echo "volume and has been left alone. To see it: findmnt --verify"
+fi
+
+cp -a "$FSTAB" "$BACKUP"
+echo "Backed up $FSTAB to $BACKUP"
+cp -a "$FSTAB" "$NEW"
+if [[ "$state" == "stale" ]]; then
+  echo "Replacing the line for a volume that is no longer attached:"
+  awk -v m="$MOUNTPOINT" '!/^[[:space:]]*#/ && $2 == m { print "  " $0 }' "$FSTAB"
+  awk -v m="$MOUNTPOINT" '/^[[:space:]]*#/ || $2 != m' "$FSTAB" > "$NEW"
+fi
+{
+  echo ""
+  echo "# Added by Jetstream2_Dashboard_Deploy on $(date -Is)"
+  printf '%s\n' "$LINE"
+} >> "$NEW"
+
+SWAPPED=1
+mv -f "$NEW" "$FSTAB"
+echo "Added:"
+echo "  $LINE"
 
 # systemd generates mount units from fstab at boot and caches them. Without
-# a reload, `mount -a` can succeed here while the entry still does nothing
-# at the next boot — the classic "it worked when I tested it" failure.
+# a reload, mounting can succeed here while the entry still does nothing at
+# the next boot — the classic "it worked when I tested it" failure.
 systemctl daemon-reload 2>/dev/null || true
 
-if ! mount -a; then
-  rollback
+# This entry only, not `mount -a`, which would fail on someone else's line.
+# Usually the volume is already mounted and there's nothing to try.
+if [[ -z "$mounted_uuid" ]] && ! mount "$MOUNTPOINT"; then
   echo "Mounting with the new entry failed, so it was removed." >&2
   exit 1
 fi
+SWAPPED=0
 
 echo
 echo "Done. $MOUNTPOINT will be mounted automatically after a reboot."
