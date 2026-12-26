@@ -50,7 +50,7 @@ nobody is looking at.)
 
 The same state shows in the **live bar** at the top of the window, whichever
 tab you're on, and as the symbol on this tab: ✓ when it's answering, ⚠ when
-it's running but not answering or stopped, ○ when nothing is published.
+it's stopped, not answering, or can't be checked, ○ when nothing is published.
 
 That distinction between *your app* and *the web server in front of it* exists
 because from a browser the two failures look identical — a page that won't load
@@ -96,7 +96,7 @@ Buttons that can't do anything right now are greyed out: **Restart** and
     !!! warning "Stop is stickier than it looks"
 
         A stopped dashboard **stays stopped**, including across a reboot, until
-        you start it again. It will not quietly come back on its own.
+        you press **Start**. It will not quietly come back on its own.
 
     Stopping does not save you money — the instance is what's billed, and it's
     still running. To stop being charged, shut down the *instance* in
@@ -331,7 +331,8 @@ folder. Attach it to your email.
 
     No. Reopen it and it comes back on whatever is currently published — tabs 1
     and 2 refilled with the project and data folder your live dashboard was
-    built from.
+    built from. If a publish is running, or failed while the application was
+    closed, it comes back on that.
 
     It reads that from the running dashboard itself, so it's right even after a
     reboot, even if you published from a terminal, and even if you're on a

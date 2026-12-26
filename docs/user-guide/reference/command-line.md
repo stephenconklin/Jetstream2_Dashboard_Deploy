@@ -21,6 +21,7 @@ cd ~/Jetstream2_Dashboard_Deploy
 | **Download** from a Git address | `git clone <url> ~/my-dashboard` |
 | **Unpack it** from a `.zip` | `unzip ~/my-dashboard.zip -d ~/` |
 | Choosing the **Main file** | `ENTRY_FILE=water_quality.R ./deploy/build_and_run.sh --dry-run /path/to/project` |
+| **Not recognised?** and **Try again** | `FRAMEWORK=dash ./deploy/build_and_run.sh --dry-run /path/to/project` |
 | **Worth checking in your code** | The `Code check:` lines of the dry run |
 
 The dry run is strictly read-only: it starts nothing, writes nothing into your
@@ -159,6 +160,9 @@ docker inspect -f '{{json .Config.Labels}}' dashboard-app
 
 That last one is how the application restores tabs 1–3 when you reopen it: the
 running container records its own origin, so there's no state file to go stale.
+(A publish that is running, or that failed while the application was closed, is
+the exception. The live container can't describe it, so the application keeps a
+record of its own in `~/.local/state/dashboard-deploy/current.json`.)
 
 ---
 

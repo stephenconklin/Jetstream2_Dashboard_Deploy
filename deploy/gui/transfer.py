@@ -15,6 +15,7 @@ bigger than this tool sets out to handle.)
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -61,12 +62,14 @@ def rsync_command(public_ip: str, username: str, destination: str) -> str:
     most common rsync mistake, so the example includes it deliberately.
     """
     host = public_ip if public_ip and not public_ip.startswith("<") else "YOUR-INSTANCE-IP"
-    return f"rsync -avP ~/mydata/ {username}@{host}:{destination}/"
-
-
-def scp_command(public_ip: str, username: str, destination: str) -> str:
-    host = public_ip if public_ip and not public_ip.startswith("<") else "YOUR-INSTANCE-IP"
-    return f"scp -r ~/mydata/* {username}@{host}:{destination}/"
+    # A space or symbol in the remote path can't be quoted in a way every
+    # rsync understands: newer ones escape it themselves, while the one macOS
+    # ships neither does that nor has the option (-s) for it. "?" matches any
+    # one character and works with all of them; the quotes keep the sending
+    # computer's own shell from acting on it.
+    remote = re.sub(r"[^\w@%+=:,./-]", "?", destination, flags=re.ASCII)
+    target = f"{username}@{host}:{remote}/"
+    return "rsync -avP ~/mydata/ " + (f'"{target}"' if "?" in remote else target)
 
 
 def build_routes(public_ip: str, username: str, destination: str) -> list[Route]:

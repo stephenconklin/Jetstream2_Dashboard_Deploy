@@ -627,31 +627,34 @@ Four tabs, read left to right:
 The Manage tab is the monitoring half of this tool, and everything on it comes from `manage.sh`:
 
 - **It keeps checking on its own**, every 30 seconds, so a dashboard that recovers (or stops responding) is visible without pressing anything. The poll is skipped whenever the tab isn't the one on screen — those probes cost real time against a wedged app, and there's no reason to spend it on a tab nobody is looking at. Turn it off with **Keep checking automatically**; the timestamp beside it says when the reading is from.
-- **The verdict is in plain language**, translated from `manage.sh health`'s enum through a lookup table (`HEALTH_HEADLINES` in `backend.py`) rather than by parsing prose, with the raw HTTP codes still shown underneath — those are the single most useful thing to quote when asking for help.
+- **The verdict is in plain language**, translated from `manage.sh health`'s enum through lookup tables (`HEALTH_HEADLINES` and `HEALTH_ADVICE` in `backend.py`) rather than by parsing prose, with the raw HTTP codes still shown underneath — those are the single most useful thing to quote when asking for help.
 - **Storage is shown with the action next to it.** Free space, the size of the dashboard's own image, and how much is reclaimable; below `LOW_DISK_GB` it says what a shortage will actually cost (a build that fails partway with a confusing error) rather than just printing a number. **Free up space** runs `manage.sh cleanup` on a worker thread — see [Reclaiming disk space](#reclaiming-disk-space) for exactly what that does and doesn't remove.
 - **Save a report to send for help** writes the `manage.sh report` bundle and offers to open the folder. **Save to a file…** does the same for the app's log alone.
 
 **It reopens on whatever is currently published.** Closing and reopening the window used to lose the project folder and data folder, even while a dashboard of yours was serving — the application appeared to have forgotten something the instance plainly still knew. Every deploy now records where it came from as labels on the container itself (`dashboard.project_dir`, `dashboard.data_dir`, `dashboard.data_subdir`, `dashboard.framework`, `dashboard.entry_file`, `dashboard.deployed_at`), which `manage.sh status` reports and the GUI restores tabs 1–3 from at startup.
 
-The container is the source of truth rather than a state file, deliberately: it describes what is *actually serving*, so it cannot drift, it survives reboots, it is replaced atomically by the next deploy, and a deploy done from a terminal shows up in the GUI exactly like one done from the application. Three consequences worth knowing:
+The container is the source of truth rather than a state file, deliberately: it describes what is *actually serving*, so it cannot drift, it survives reboots, it is replaced atomically by the next deploy, and a deploy done from a terminal shows up in the GUI exactly like one done from the application. Four consequences worth knowing:
 
 - A container deployed **before** this existed carries no labels, so the GUI restores nothing and behaves exactly as it did previously. Re-publishing once fixes it.
 - The labels record where the app was **built from**, not a copy of what was in that folder. Edit the folder afterwards and the two genuinely differ, which is why tab 1 says *currently published* rather than *selected* and spells out that publishing again picks up the changes.
+- A publish that is **still running, or that failed while the window was closed**, comes first. Until one succeeds the live container describes the publish before it, so the application keeps what it asked for in `~/.local/state/dashboard-deploy/current.json` and reopens on that.
 - If the folder has since been **deleted or moved**, tab 1 says so instead of restoring. The dashboard keeps running regardless — its code was copied into the image at build time.
 
 Three further behaviours worth knowing about:
 
 - **A build survives losing the desktop session.** Builds run detached and write to `~/dashboard-deploy-logs/`; the window only tails that file. If your remote-desktop connection drops mid-build — or you close the window — the build carries on, and reopening the application reattaches to it. Every publish leaves a timestamped log, which is the most useful thing to send if you need help.
 - **It never claims your dashboard is correct.** The post-publish message says the app is *live* and asks you to open it, because the underlying check only proves the app is answering. Shiny and Streamlit render their own errors in the browser and still return HTTP 200 — see the smoke-test note above.
-- **It can make your data volume survive a reboot.** If your data is on a volume that isn't in `/etc/fstab`, the data tab offers to add it, showing the exact line first and asking for an administrator password via the system's own dialog. See [Reboot persistence](#reboot-persistence).
+- **It can make your data volume survive a reboot.** If your data is on a volume that neither Exosphere nor `/etc/fstab` would mount again, the data tab offers to add it to `/etc/fstab`, showing the exact line first. It asks for an administrator password, in the system's own dialog, only where `sudo` needs one. See [Reboot persistence](#reboot-persistence).
 
 ### Reboot persistence
+
+A volume attached through Exosphere comes back by itself: Exosphere installs a service, `automount-volume@<device>`, that mounts it at every boot. `persist_mount.sh --check` reports `status=exosphere` when that service mounted the volume, and the application then offers nothing.
 
 A volume mounted by hand does **not** come back after a reboot, and the dashboard can't start without its data folder: `docker start` then says `bind source path does not exist`. (If the volume's mount point exists as an empty folder, the dashboard starts with no data instead.)
 
 A volume that does come back can still come back too late. Exosphere mounts volumes from a device event, which races Docker at boot, so `bootstrap.sh` gives `docker.service` a step ([`wait_for_volumes.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/lib/wait_for_volumes.sh)) that waits up to 45 seconds for the volumes the running containers use. A volume that never appears only delays Docker by that long.
 
-[`deploy/lib/persist_mount.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/lib/persist_mount.sh) fixes this by adding an `/etc/fstab` entry. It runs as root (via `pkexec`), and is written defensively because a bad fstab can leave an instance unbootable at an emergency console a remote-desktop user cannot reach:
+[`deploy/lib/persist_mount.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/lib/persist_mount.sh) fixes this by adding an `/etc/fstab` entry. It runs as root (via `sudo`, or `pkexec` where that needs a password), and is written defensively because a bad fstab can leave an instance unbootable at an emergency console a remote-desktop user cannot reach:
 
 - `nofail`, so a detached volume never blocks boot, plus `x-systemd.device-timeout=10s`, since `nofail` alone still lets systemd wait 90 seconds for a missing device.
 - The existing file is backed up, then the result is validated with `findmnt --verify` and `mount -a`; if either complains, the backup is restored automatically.

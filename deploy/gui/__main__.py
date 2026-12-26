@@ -12,6 +12,7 @@ Layout lives in ui.py; every shell command lives in backend.py.
 from __future__ import annotations
 
 import sys
+import traceback
 from pathlib import Path
 
 # Support being run by path (the launcher) as well as `python3 -m gui`.
@@ -78,6 +79,34 @@ def _apply_theme(root: tk.Tk) -> None:
         pass
 
 
+def _report_errors(root: tk.Tk) -> None:
+    """Show an unexpected error instead of losing it.
+
+    Tk prints an exception from a button or timer to the terminal and carries
+    on, and this app is started from an icon with no terminal: a button that
+    hit one simply did nothing. Each different error is shown once, since a
+    timer would otherwise raise the same box every 30 seconds.
+    """
+    shown: set[str] = set()
+
+    def report(kind, value, tb) -> None:
+        text = "".join(traceback.format_exception(kind, value, tb))
+        print(text, file=sys.stderr)
+        if text in shown:
+            return
+        shown.add(text)
+        log = backend.log_app_error(text)
+        messagebox.showerror(
+            "Something went wrong in this window",
+            "That didn't work because of a fault in this application. A live "
+            "dashboard isn't affected.\n\nClosing this window and opening it "
+            "again usually clears it. If it keeps happening, send this for "
+            f"help:\n\n{kind.__name__}: {value}"
+            + (f"\n\nDetails were saved in\n{log}" if log else ""))
+
+    root.report_callback_exception = report
+
+
 def main() -> int:
     # className sets WM_CLASS, which is what a dock matches against the
     # StartupWMClass line in dashboard-deploy.desktop. Without a matching
@@ -95,6 +124,7 @@ def main() -> int:
     _apply_icon(root)
     # Before the Docker check below, so its error dialog is themed too.
     _apply_theme(root)
+    _report_errors(root)
     root.title("Deploy My Dashboard")
     # Every tab scrolls when its content is taller than the window, so the
     # minimum only has to keep the layout sensible, not hold everything: a
@@ -115,7 +145,15 @@ def main() -> int:
             f"on this machine right now.\n\n{why}")
         return 1
 
-    ui.MainWindow(root)
+    try:
+        ui.MainWindow(root)
+    except Exception as exc:
+        log = backend.log_app_error(traceback.format_exc())
+        messagebox.showerror(
+            "This application couldn't start",
+            f"A live dashboard isn't affected.\n\n{type(exc).__name__}: {exc}"
+            + (f"\n\nDetails were saved in\n{log}" if log else ""))
+        return 1
     root.mainloop()
     return 0
 

@@ -145,7 +145,7 @@ Capture these on a real instance with a real (or demo) project published.
 | 21 | `p3-tab2-locations.png` | The location list with a mounted volume showing free space, and the home folder beneath it with its warning text |
 | 22 | `p3-tab2-routes.png` | The three transfer routes with one selected and its detail panel showing. rsync makes the most illustrative choice |
 | 23 | `p3-tab2-verify.png` | The check panel after a **successful** listing: file count, total size, first few filenames |
-| 24 | `p3-tab2-persist.png` | The reboot-persistence panel with its warning text and **Make this permanent**. Only appears on a volume not yet in `/etc/fstab` — capture it *before* pressing the button |
+| 24 | `p3-tab2-persist.png` | The panel under the list of volumes, with an Exosphere volume selected: "Exosphere reconnects this volume by itself after a reboot". |
 
 ### Tab 3 · Publish
 

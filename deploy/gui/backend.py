@@ -3,7 +3,7 @@
 This repo's design principle is that ``build_and_run.sh`` is the single
 source of truth for how a deployment works. The GUI is a front end, not a
 reimplementation. Keeping every ``subprocess`` invocation in this one file
-makes that rule checkable by reading ~200 lines: if deployment logic ever
+makes that rule checkable by reading one file: if deployment logic ever
 starts leaking into Python, it shows up here first.
 
 Rules for anything added to this module:
@@ -20,6 +20,8 @@ Rules for anything added to this module:
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
 import shutil
 import subprocess
@@ -188,16 +190,37 @@ def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess[str]
     image note, the CRAN drift warning) go to stderr, and merging them would
     corrupt the key/value stream on stdout.
     """
-    return subprocess.run(
-        cmd,
-        cwd=str(REPO_ROOT),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        stdin=subprocess.DEVNULL,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            errors="replace",
+        )
+    except OSError as exc:
+        raise BackendError(f"Could not run {Path(cmd[0]).name}.", str(exc)) from exc
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        # Not subprocess.run(timeout=…): that kills the child and then waits
+        # for it, and a child running as root can't be killed from here, so
+        # it would wait for as long as the command cared to take.
+        with contextlib.suppress(OSError):
+            proc.kill()
+        raise BackendError(
+            f"That took longer than expected (over {_minutes(timeout)}), so it "
+            "was given up on. The server may be very busy; try again in a few "
+            "minutes.", returncode=124) from None
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
+def _minutes(seconds: int) -> str:
+    if seconds < 90:
+        return f"{seconds} seconds"
+    return f"{seconds // 60} minutes"
 
 
 def inspect_project(project_dir: str | os.PathLike[str],
@@ -246,6 +269,13 @@ class RunHandle:
     pid: int
     log_path: Path
     exit_path: Path
+    # What was asked for (start_deploy's arguments), so a window opened while
+    # this runs, or after it failed, shows the project being published rather
+    # than the one that's live.
+    request: dict = field(default_factory=dict)
+    started: float = field(default_factory=time.time)
+    # Whether a window has shown how it ended.
+    seen: bool = False
 
     def reap(self) -> None:
         """Clear the zombie left behind if this run was our own child.
@@ -290,11 +320,60 @@ class RunHandle:
             return None
 
 
+CURRENT_FILE = STATE_DIR / "current.json"
+
+
+@contextlib.contextmanager
+def _state_lock():
+    """One window at a time may start a publish or change its record."""
+    import fcntl
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    with (STATE_DIR / "lock").open("w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        yield
+
+
 def _write_current(handle: RunHandle) -> None:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    (STATE_DIR / "current.pid").write_text(str(handle.pid))
-    (STATE_DIR / "current.log").write_text(str(handle.log_path))
-    (STATE_DIR / "current.exit").write_text(str(handle.exit_path))
+    tmp = CURRENT_FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps({
+        "pid": handle.pid, "log": str(handle.log_path),
+        "exit": str(handle.exit_path), "request": handle.request,
+        "started": handle.started, "seen": handle.seen}))
+    tmp.replace(CURRENT_FILE)
+
+
+def _is_our_run(handle: RunHandle) -> bool:
+    """Whether that process really is this publish.
+
+    Process numbers start over at every boot, so after a server restart the
+    recorded one soon belongs to something else, which looked like a publish
+    that never ends. The exit file's name is on the wrapper's command line
+    and is different for every run.
+    """
+    try:
+        proc = _run(["ps", "-ww", "-p", str(handle.pid), "-o", "args="], timeout=10)
+    except BackendError:
+        return False
+    return str(handle.exit_path) in proc.stdout
+
+
+def last_run() -> RunHandle | None:
+    """The most recent publish started from the app, running or not."""
+    try:
+        data = json.loads(CURRENT_FILE.read_text())
+        return RunHandle(int(data["pid"]), Path(data["log"]), Path(data["exit"]),
+                         dict(data.get("request") or {}),
+                         float(data.get("started") or 0),
+                         bool(data.get("seen")))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def is_live_run(handle: RunHandle | None) -> bool:
+    """Whether this publish is still going."""
+    return (handle is not None and not handle.exit_path.exists()
+            and _is_our_run(handle))
 
 
 def find_running_build() -> RunHandle | None:
@@ -303,14 +382,18 @@ def find_running_build() -> RunHandle | None:
     The whole point of the detached model: a dropped remote-desktop session
     must not destroy a long build.
     """
-    try:
-        pid = int((STATE_DIR / "current.pid").read_text().strip())
-        log_path = Path((STATE_DIR / "current.log").read_text().strip())
-        exit_path = Path((STATE_DIR / "current.exit").read_text().strip())
-    except (FileNotFoundError, ValueError):
-        return None
-    handle = RunHandle(pid, log_path, exit_path)
-    return handle if handle.is_running() else None
+    handle = last_run()
+    return handle if is_live_run(handle) else None
+
+
+def mark_seen(handle: RunHandle) -> None:
+    """Record that a window has shown how this publish ended."""
+    handle.seen = True
+    with contextlib.suppress(OSError), _state_lock():
+        current = last_run()
+        # Another window may have started a newer one since.
+        if current is not None and current.exit_path == handle.exit_path:
+            _write_current(handle)
 
 
 def start_deploy(project_dir: str | os.PathLike[str],
@@ -327,12 +410,10 @@ def start_deploy(project_dir: str | os.PathLike[str],
     directory: the GUI has no TTY, so common.sh's interactive prompt cannot
     run and the script exits with an explanatory message instead.
     """
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    log_path = LOG_DIR / f"deploy-{stamp}.log"
-    exit_path = STATE_DIR / f"deploy-{stamp}.exit"
-
+    request = {"project_dir": str(project_dir), "data_dir": str(data_dir),
+               "framework": framework, "container_port": container_port,
+               "base_image": base_image, "entry_file": entry_file,
+               "data_subdir": data_subdir, "bundle_data": bundle_data}
     env = os.environ.copy()
     # Plain progress keeps the log free of ANSI cursor movement, so it stays
     # readable in a Tk text widget and greppable when a researcher sends it
@@ -353,24 +434,49 @@ def start_deploy(project_dir: str | os.PathLike[str],
     if bundle_data:
         env["BUNDLE_DATA"] = "1"
 
-    cmd = [str(RUN_DETACHED), str(log_path), str(exit_path),
-           str(BUILD_AND_RUN), str(project_dir)]
+    try:
+        # Held from the check to the record, so two windows pressing Publish
+        # together can't both start one.
+        with _state_lock():
+            running = find_running_build()
+            if running is not None:
+                raise AlreadyRunning(running)
 
-    # start_new_session puts the build in its own process group, so a cancel
-    # can signal the whole tree (build_and_run.sh *and* the docker client)
-    # rather than orphaning children.
-    proc = subprocess.Popen(
-        cmd,
-        cwd=str(REPO_ROOT),
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
-    handle = RunHandle(proc.pid, log_path, exit_path)
-    _write_current(handle)
-    return handle
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
+            log_path = LOG_DIR / f"deploy-{stamp}.log"
+            exit_path = STATE_DIR / f"deploy-{stamp}.exit"
+            log_path.touch()      # a full disk shows itself here, in words
+
+            # start_new_session puts the build in its own process group, so a
+            # cancel can signal the whole tree (build_and_run.sh *and* the
+            # docker client) rather than orphaning children.
+            proc = subprocess.Popen(
+                [str(RUN_DETACHED), str(log_path), str(exit_path),
+                 str(BUILD_AND_RUN), str(project_dir)],
+                cwd=str(REPO_ROOT),
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            handle = RunHandle(proc.pid, log_path, exit_path, request)
+            # It's running either way; without the record it just can't be
+            # picked up again by another window.
+            with contextlib.suppress(OSError):
+                _write_current(handle)
+            return handle
+    except OSError as exc:
+        raise BackendError("Publishing couldn't start.", str(exc)) from exc
+
+
+class AlreadyRunning(BackendError):
+    """A publish is already under way, started from another window."""
+
+    def __init__(self, handle: RunHandle) -> None:
+        super().__init__("A publish is already running, started from another window.")
+        self.handle = handle
 
 
 def cancel(handle: RunHandle, grace_seconds: float = 5.0) -> None:
@@ -384,7 +490,10 @@ def cancel(handle: RunHandle, grace_seconds: float = 5.0) -> None:
     except ProcessLookupError:
         return
 
-    os.killpg(pgid, 15)  # SIGTERM
+    try:
+        os.killpg(pgid, 15)  # SIGTERM
+    except ProcessLookupError:
+        return
     deadline = time.time() + grace_seconds
     while time.time() < deadline:
         if not handle.is_running():
@@ -418,6 +527,18 @@ def _stop_preflight_containers() -> None:
         subprocess.run(["docker", "rm", "-f", f"{CONTAINER_NAME}-{suffix}"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=False)
+
+
+def log_app_error(text: str) -> Path | None:
+    """Record an error in the app itself, for a help request to include."""
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        path = LOG_DIR / "app-errors.log"
+        with path.open("a", encoding="utf-8") as fh:
+            fh.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')}\n{text.rstrip()}\n")
+        return path
+    except OSError:
+        return None
 
 
 def container_status() -> dict[str, str]:
@@ -458,6 +579,34 @@ HEALTH_HEADLINES = {
     "proxy-down": "The web server in front of your dashboard is down.",
     "proxy-cannot-reach-app": "The web server can't reach your dashboard.",
     "unhealthy": "Your dashboard is answering, but something is wrong with it.",
+}
+
+
+# What to do about each verdict, using what's in the window. The shell's own
+# `detail` names terminal commands, which is right for a terminal; it's the
+# fallback here for a verdict this table doesn't know yet.
+HEALTH_ADVICE = {
+    "docker-down": "Wait a minute, then press Refresh. If it stays like this, "
+                   "reboot the instance in Exosphere; a published dashboard "
+                   "starts again by itself.",
+    "crash-looping": "It starts, stops with an error, and is started again. "
+                     "Press Show latest, below, to see the error. Once it's "
+                     "fixed in your code, publish again.",
+    "app-not-responding": "It may still be starting, which takes a few minutes "
+                          "for a large app. If it stays like this, press Show "
+                          "latest, below, to see why.",
+    "app-error": "Press Show latest, below, to see the error. Once it's fixed "
+                 "in your code, publish again.",
+    "too-busy": "It has as many visitors as it accepts at once, so new ones "
+                "are turned away until some leave. Restarting it would "
+                "disconnect everyone.",
+    "proxy-down": "The dashboard itself is fine. Reboot the instance in "
+                  "Exosphere, or run this in a terminal: "
+                  "sudo systemctl restart nginx",
+    "proxy-cannot-reach-app": "Press Restart. If that doesn't fix it, save a "
+                              "report, below, and send it for help.",
+    "unhealthy": "It may be partly stuck. If it isn't working properly, press "
+                 "Restart.",
 }
 
 
@@ -519,9 +668,15 @@ class Deployment:
 
 
 def deployment() -> Deployment:
-    """Provenance of the running dashboard, or an empty Deployment."""
+    """Provenance of the running dashboard, or an empty Deployment.
+
+    Raises BackendError when it couldn't be read at all. "Couldn't ask" must
+    not come back looking like "nothing is published".
+    """
     st = container_status()
-    if not st or st.get("state", "absent") == "absent":
+    if not st:
+        raise BackendError("Couldn't check what's published.")
+    if st.get("state", "absent") == "absent":
         return Deployment()
     return Deployment(
         project_dir=st.get("project_dir", ""),
@@ -618,75 +773,106 @@ def clone_repo(url: str, name: str = "") -> Path:
             "Rename or remove it first, or use 'Browse' to deploy what's "
             "already there.")
 
-    proc = _run(["git", "clone", "--depth", "1", url, str(dest)], timeout=900)
+    try:
+        proc = _run(["git", "clone", "--depth", "1", url, str(dest)], timeout=900)
+    except BackendError:
+        # Given up on part way: git was killed too abruptly to tidy up, and
+        # the remains would block the next attempt.
+        shutil.rmtree(dest, ignore_errors=True)
+        raise
     if proc.returncode != 0:
         raise BackendError(
             "Could not download that repository.", proc.stderr, proc.returncode)
     return dest
 
 
-def extract_zip(zip_path: str | os.PathLike[str], name: str = "") -> Path:
+def _is_zip_junk(name: str) -> bool:
+    """Files macOS adds to every .zip it makes, which aren't the project's."""
+    parts = name.split("/")
+    return "__MACOSX" in parts or any(
+        p == ".DS_Store" or p.startswith("._") for p in parts)
+
+
+def extract_zip(zip_path: str | os.PathLike[str]) -> Path:
     """Unpack a .zip into ~/dashboard-projects/ and return the project root.
 
-    If the archive contains a single top-level folder — which is what
-    GitHub's "Download ZIP" and most hand-made archives produce — that
-    folder becomes the project root, so the researcher doesn't end up
-    pointing the deploy at a wrapper directory containing nothing but
-    another directory.
+    If the archive holds a single top-level folder (GitHub's "Download ZIP"
+    and most hand-made archives do) that folder becomes the project, under
+    its own name; otherwise the project is named after the .zip.
+
+    Unpacked in a scratch folder and moved into place at the end, so a
+    failure part way leaves nothing behind to block the next attempt.
     """
+    import tempfile
     import zipfile
+    import zlib
 
-    src = Path(zip_path)
+    src = Path(zip_path).expanduser()
     if not src.is_file():
-        raise BackendError(f"{src} is not a file.")
+        raise BackendError(f"{src} is not a file." if str(zip_path).strip()
+                           else "Choose a .zip file first.")
 
-    folder = name.strip() or src.stem
-    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
-    dest = PROJECTS_DIR / folder
-    if dest.exists():
-        raise BackendError(
-            f"There's already a folder at {dest}.\n\n"
-            "Rename or remove it first, or use 'Browse' to deploy it as-is.")
-
+    scratch: Path | None = None
     try:
         with zipfile.ZipFile(src) as zf:
-            # Reject entries that would escape the destination. Zip files
-            # can contain ../ paths, and this one comes from wherever the
-            # researcher got it.
-            for member in zf.namelist():
-                target = (dest / member).resolve()
-                if not str(target).startswith(str(dest.resolve())):
+            members = [m for m in zf.infolist() if not _is_zip_junk(m.filename)]
+            files = [m.filename for m in members if not m.is_dir()]
+            if not files:
+                raise BackendError(f"{src.name} has no files in it.")
+            # Zip files can contain ../ paths, and this one comes from wherever
+            # the researcher got it.
+            for m in members:
+                if m.filename.startswith("/") or ".." in m.filename.split("/"):
                     raise BackendError(
-                        f"That archive contains an unsafe path ({member}) "
+                        f"That archive contains an unsafe path ({m.filename}) "
                         "and was not extracted.")
-            zf.extractall(dest)
-    except zipfile.BadZipFile:
-        raise BackendError(f"{src.name} is not a valid .zip file.") from None
+            tops = {name.split("/", 1)[0] for name in files}
+            wrapped = len(tops) == 1 and all("/" in name for name in files)
+            folder = tops.pop() if wrapped else src.stem
 
-    entries = [p for p in dest.iterdir() if not p.name.startswith("__MACOSX")]
-    if len(entries) == 1 and entries[0].is_dir():
-        inner = entries[0]
-        # Flatten the usual "myproject.zip contains myproject/" case, which
-        # would otherwise leave the project at
-        # dashboard-projects/myproject/myproject — correct, but confusing to
-        # read back at exactly the moment someone is checking they picked the
-        # right folder. Only done when the names match, and only into a spot
-        # that's free, so nothing can be overwritten.
-        if inner.name == dest.name:
-            promoted = dest.parent / f".{dest.name}.unpacking"
-            try:
-                inner.rename(promoted)
-                dest.rmdir()            # only succeeds if now empty
-                promoted.rename(dest)
-                return dest
-            except OSError:
-                # Any surprise (leftover files, permissions) — leave the
-                # nested-but-valid layout rather than risk mangling it.
-                if promoted.exists() and not dest.exists():
-                    promoted.rename(dest)
-                return inner if inner.exists() else dest
-        return inner
-    return dest
+            PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+            dest = PROJECTS_DIR / folder
+            if dest.exists():
+                raise BackendError(
+                    f"There's already a folder at {dest}.\n\n"
+                    "Rename or remove it first, or use 'Browse' to deploy it as-is.")
+            need = sum(m.file_size for m in members)
+            free = shutil.disk_usage(PROJECTS_DIR).free
+            if need > free:
+                raise BackendError(
+                    f"There isn't enough room to unpack {src.name}: it needs "
+                    f"{need / 1e9:.1f} GB and {free / 1e9:.1f} GB is free. "
+                    "Tab 4 (Manage) has a button that frees up space.")
+
+            # A folder inside the scratch one, because mkdtemp's own is
+            # private to this account and the project shouldn't be.
+            scratch = Path(tempfile.mkdtemp(prefix=".unpacking-", dir=PROJECTS_DIR))
+            root = scratch / "files"
+            root.mkdir()
+            for member in members:
+                zf.extract(member, root)
+        (root / folder if wrapped else root).rename(dest)
+        return dest
+    except (zipfile.BadZipFile, zlib.error, EOFError):
+        raise BackendError(
+            f"{src.name} is damaged or isn't really a .zip file. Try making "
+            "or downloading it again.") from None
+    except NotImplementedError:
+        raise BackendError(
+            f"{src.name} uses a kind of compression that can't be unpacked "
+            "here. Make it again as an ordinary .zip.") from None
+    except RuntimeError as exc:
+        if isinstance(exc, BackendError):
+            raise
+        # The only other RuntimeError zipfile raises: it's encrypted.
+        raise BackendError(
+            f"{src.name} is protected with a password. Make it again without "
+            "one.") from None
+    except OSError as exc:
+        raise BackendError(f"Could not unpack {src.name}.", str(exc)) from exc
+    finally:
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 def read_block_devices() -> tuple[str, str]:
@@ -745,8 +931,9 @@ def _persist_mount_path() -> Path:
 def mount_persistence(uuid: str, mountpoint: str) -> tuple[str, str]:
     """How this volume behaves at boot: (state, folder).
 
-    State is "persisted", "elsewhere" (it remounts, but at the returned
-    folder rather than this one), "not-persisted", or "" if unknown.
+    State is "persisted", "exosphere" (Exosphere remounts it by itself),
+    "elsewhere" (it remounts, but at the returned folder rather than this
+    one), "not-persisted", or "" if unknown.
 
     Runs the unprivileged --check path so the GUI can display current state
     without provoking a password prompt merely to ask a question.
@@ -774,7 +961,15 @@ def _run_as_root(args: list[str], timeout: int) -> subprocess.CompletedProcess[s
     arbitrary windows.
     """
     if shutil.which("sudo") and _run(["sudo", "-n", "true"], timeout=15).returncode == 0:
-        return _run(["sudo", "-n", *args], timeout=timeout)
+        # `timeout` runs as root, so it can stop a root command that this
+        # process can't. Ours is only the backstop.
+        proc = _run(["sudo", "-n", "timeout", "--kill-after=30", str(timeout), *args],
+                    timeout=timeout + 60)
+        if proc.returncode in (124, 137):
+            raise BackendError(
+                f"That took longer than {_minutes(timeout)}, so it was stopped.",
+                proc.stderr or proc.stdout, proc.returncode)
+        return proc
     if shutil.which("pkexec"):
         return _run(["pkexec", *args], timeout=timeout)
     raise BackendError(
@@ -934,7 +1129,10 @@ def docker_available() -> tuple[bool, str]:
     """Whether Docker is usable by this user, and why not if it isn't."""
     if shutil.which("docker") is None:
         return False, "Docker is not installed on this machine."
-    proc = _run(["docker", "info"], timeout=30)
+    try:
+        proc = _run(["docker", "info"], timeout=30)
+    except BackendError as exc:
+        return False, str(exc)
     if proc.returncode != 0:
         return False, (proc.stderr.strip() or
                        "Docker is installed but not responding.")

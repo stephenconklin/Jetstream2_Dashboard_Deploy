@@ -80,9 +80,13 @@ cmd_status() {
   local state health url created
   state="$(container_state)"
   if [[ -z "$state" ]]; then
+    # With no Docker to ask, an empty answer means nobody answered, not that
+    # nothing is published.
+    state="absent"
+    docker info >/dev/null 2>&1 || state="docker-down"
     if [[ "$porcelain" -eq 1 ]]; then
       echo "container=$CONTAINER_NAME"
-      echo "state=absent"
+      echo "state=$state"
       echo "health=unknown"
       echo "url="
       echo "created="
@@ -93,6 +97,9 @@ cmd_status() {
       echo "framework="
       echo "entry_file="
       echo "deployed_at="
+    elif [[ "$state" == "docker-down" ]]; then
+      echo "Docker isn't running, or this account can't use it, so there's no telling"
+      echo "what's deployed. Try: sudo systemctl restart docker"
     else
       echo "No dashboard is deployed yet (no container named '$CONTAINER_NAME')."
     fi

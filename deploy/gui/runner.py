@@ -34,10 +34,37 @@ POLL_MS = 120
 # the complete log is always on disk regardless.
 MAX_SCROLLBACK_LINES = 5000
 
+# How much of an existing log to show when picking a publish back up. A long R
+# build's log runs to tens of megabytes, and all of it in one go froze the
+# window; the end is the part anyone reads.
+TAIL_BYTES = 300_000
+
+# The most read at once, for the same reason.
+CHUNK_CHARS = 65_536
+
 # Reported when the run vanished without recording an exit status — i.e. it
 # was killed hard. 128+SIGKILL, matching the shell convention, so it reads
 # correctly if it ever surfaces in a log or bug report.
 KILLED_EXIT_CODE = 137
+
+
+def _skip_to_tail(fh, path: Path) -> str:
+    """Move a just-opened log to near its end. Returns a note if it did."""
+    size = path.stat().st_size
+    if size <= TAIL_BYTES:
+        return ""
+    fh.seek(size - TAIL_BYTES)
+    fh.readline()             # most likely landed in the middle of a line
+    return f"[earlier output left out here; all of it is in {path}]\n\n"
+
+
+def read_tail(path: Path) -> str:
+    """The end of a finished run's log, for showing it afterwards."""
+    try:
+        with Path(path).open("r", encoding="utf-8", errors="replace") as fh:
+            return _skip_to_tail(fh, Path(path)) + fh.read()
+    except OSError as exc:
+        return f"[could not read log file: {exc}]\n"
 
 
 class LogTailer:
@@ -64,7 +91,9 @@ class LogTailer:
         self._thread: threading.Thread | None = None
         self._widget_after: Callable[..., str] | None = None
         self._after_id: str | None = None
-        self.started_at = time.time()
+        # The build's own start, not this window's: picked back up, a build
+        # that has run for 20 minutes shouldn't say 0:05.
+        self.started_at = handle.started or time.time()
 
     # -- worker thread ----------------------------------------------------
 
@@ -94,8 +123,11 @@ class LogTailer:
 
         try:
             with path.open("r", encoding="utf-8", errors="replace") as fh:
+                note = _skip_to_tail(fh, path)
+                if note:
+                    self._queue.put(("out", note))
                 while not self._stop.is_set():
-                    chunk = fh.read()
+                    chunk = fh.read(CHUNK_CHARS)
                     if chunk:
                         missing_sentinel_polls = 0
                         self._queue.put(("out", chunk))
@@ -173,13 +205,13 @@ class LogTailer:
         self._stop.set()
 
     def elapsed(self) -> str:
-        """mm:ss since this tailer started, for the 'still working' label.
+        """mm:ss since the build started, for the 'still working' label.
 
         Long silences are normal — renv::restore() and GDAL compiles can go
         minutes without output — and without a visibly ticking clock people
         conclude the build has hung and kill it.
         """
-        secs = int(time.time() - self.started_at)
+        secs = max(0, int(time.time() - self.started_at))
         return f"{secs // 60:d}:{secs % 60:02d}"
 
 

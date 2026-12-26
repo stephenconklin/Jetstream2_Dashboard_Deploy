@@ -110,20 +110,13 @@ back to the volume page in Exosphere and check its state is **In use**.
 
 ## Make the mount survive a reboot
 
-This is the one detail in Part 1 that will bite you months later if you skip it.
+A volume you attached in Exosphere, as above, is mounted again at every boot
+for as long as it stays attached. You don't need to do anything.
 
-A volume mounted this way is mounted *now*, but the instance does not
-necessarily remember to remount it when it reboots. If that happens, your
-dashboard restarts, finds an empty folder where its data should be, and either
-shows errors or shows nothing — with no obvious clue why.
-
-**You don't have to fix this now.** The **Deploy My Dashboard** application
-detects the situation and offers a one-click fix on its **Your data** tab,
-with the exact system change shown to you first. See
+A volume attached some other way may not be, and a dashboard whose data has
+gone missing can't start. The **Deploy My Dashboard** application checks this on
+its **Your data** tab, and offers a one-click fix if yours needs it. See
 [Step 2 · Your data](../part3-deploy/step2-your-data.md#make-it-survive-a-reboot).
-
-Just remember that it's a thing, so that when the application offers, you say
-yes.
 
 ---
 

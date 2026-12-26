@@ -206,9 +206,8 @@ instance's disk fills up, and the application warns you. Create a volume.
 ### What happens when the instance reboots?
 
 Your dashboard starts again automatically — *provided* the data volume
-remounts. Making that reliable is what
-[Make it survive a reboot](../part3-deploy/step2-your-data.md#make-it-survive-a-reboot)
-does, and it's worth the one click.
+remounts. One you attached in Exosphere does; for any other, see
+[Make it survive a reboot](../part3-deploy/step2-your-data.md#make-it-survive-a-reboot).
 
 The exception: a dashboard you stopped with the **Stop** button stays stopped,
 deliberately.

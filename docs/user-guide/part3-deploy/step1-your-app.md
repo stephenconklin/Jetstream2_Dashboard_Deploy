@@ -138,6 +138,19 @@ the one you press **Run App** on. It **doesn't need any particular name**:
 R Shiny files that *build* `ui` and `server` but never call `shinyApp()` can
 be chosen too. The published copy finishes the job for you.
 
+### If it isn't recognised
+
+When a folder holds code but nothing in it looks like a dashboard, you're asked
+whether you want to choose the main file yourself. A box called **Not
+recognised?** also appears: choose the kind of dashboard it is and click **Try
+again**.
+
+### If you change your files
+
+Edit your project whenever you like. The application looks at the folder again
+when you come back to its window or move between tabs, and once more when you
+press Publish, so a `requirements.txt` you've just added is noticed.
+
 ### Worth checking in your code
 
 If your code does something that works on your own computer but usually not

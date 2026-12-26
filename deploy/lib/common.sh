@@ -974,9 +974,10 @@ check_r_data_access() {
   [[ "$FRAMEWORK" == "r-shiny" && -n "$DATA_DIR" ]] || return 0
   local host_path unreadable
   host_path="$(cd "$DATA_DIR" && pwd)"
-  # Two levels, and only the first problem: a check, not an audit.
+  # Two levels, and only the first problem: a check, not an audit. lost+found
+  # is root-only at the top of every ext4 volume, and nobody's data.
   unreadable="$(docker exec -u shiny "$CONTAINER_NAME" sh -c \
-    'timeout 20 find "$1" -maxdepth 2 \( ! -readable -o -type d ! -executable \) -print 2>/dev/null | head -n 1' \
+    'timeout 20 find "$1" -maxdepth 2 -name lost+found -prune -o \( ! -readable -o -type d ! -executable \) -print 2>/dev/null | head -n 1' \
     sh "$MOUNT_TARGET" 2>/dev/null)" || true
   if [[ -n "$unreadable" ]]; then
     echo >&2

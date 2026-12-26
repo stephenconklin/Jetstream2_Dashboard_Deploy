@@ -251,9 +251,10 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
 ??? failure "After a reboot"
 
-    **The volume didn't remount.** By far the most likely cause. Without its
-    data folder your dashboard can't start, so the Manage tab says it's
-    stopped. (It may instead have started with an empty data folder.)
+    **The volume isn't there.** By far the most likely cause: it was detached,
+    or it was attached some way other than Exosphere and nothing remounted it.
+    Without its data folder your dashboard can't start, so the Manage tab says
+    it's stopped. (It may instead have started with an empty data folder.)
 
     1. Check the volume in Exosphere is **In use**
     2. Application → tab 2 → is the volume in the list with its free space?

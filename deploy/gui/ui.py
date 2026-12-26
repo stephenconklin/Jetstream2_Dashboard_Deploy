@@ -10,10 +10,12 @@ than naming mechanisms.
 
 from __future__ import annotations
 
+import os
 import queue
 import threading
 import time
 import tkinter as tk
+import traceback
 from dataclasses import dataclass, field
 from tkinter import filedialog, messagebox, ttk
 
@@ -61,6 +63,38 @@ def _init_styles() -> None:
     style.configure("Live.TLabel", font=("TkDefaultFont", 11, "bold"))
 
 
+def in_background(widget, work, done) -> None:
+    """Run ``work()`` off the UI thread, then ``done(result, error)`` on it.
+
+    For anything that runs a command or walks a folder: done inline, it stops
+    the window repainting, which on a remote desktop is indistinguishable
+    from a crash. ``error`` is a BackendError ready to show, or None.
+    """
+    box: queue.Queue[tuple] = queue.Queue()
+
+    def run() -> None:
+        try:
+            box.put((work(), None))
+        except backend.BackendError as exc:
+            box.put((None, exc))
+        except Exception as exc:      # never let a worker thread die silently
+            backend.log_app_error(traceback.format_exc())
+            box.put((None, backend.BackendError(
+                "Something unexpected went wrong.",
+                f"{type(exc).__name__}: {exc}")))
+
+    def drain() -> None:
+        try:
+            result, error = box.get_nowait()
+        except queue.Empty:
+            widget.after(100, drain)
+            return
+        done(result, error)
+
+    threading.Thread(target=run, daemon=True).start()
+    widget.after(50, drain)
+
+
 @dataclass
 class Shared:
     """State the tabs pass between each other."""
@@ -78,6 +112,20 @@ class Shared:
     # there. Also passed to every dry-run, since it decides has_data_dir.
     data_subdir: str = "data"
     data_dir: str = ""
+    # Where a new project's data starts out pointing: the one attached
+    # storage volume, or "" when there's none or a choice between several.
+    default_data_dir: str = ""
+    # Whether data_dir has no files in it. Worked out once per change.
+    data_dir_empty: bool = False
+    # The framework the researcher named by hand, or "" to detect it. Like
+    # entry_file, it goes to every dry-run as well as to the deploy.
+    framework: str = ""
+    # Whether the researcher has picked a project in this window, after which
+    # nothing that finishes late may put a different one in its place.
+    chose: bool = False
+    # The project is being looked at (a dry-run is out).
+    checking: bool = False
+    look: int = 0
     info: backend.ProjectInfo | None = None
     # What's actually serving (refreshed by MainWindow's poll), and the state
     # of a publish started from this window: "", building, done or failed.
@@ -96,18 +144,57 @@ class Shared:
             # elsewhere, so publishing it as-is would start an app with none).
             self.data_mode = ("mount" if self.info.too_big_to_bundle
                               or self.info.reads_missing_data_dir else "bundle")
+        self.data_dir_empty = (self.data_mode == "mount" and bool(self.data_dir)
+                               and _folder_is_empty(self.data_dir))
         self.plan = progress.assess(self.draft(), self.live, self.build)
         for fn in self.listeners:
             fn()
 
     def draft(self) -> progress.Draft:
-        mounting = self.data_mode == "mount" and bool(self.data_dir)
         return progress.Draft(
             project_dir=self.project_dir, info=self.info,
             data_mode=self.data_mode, data_dir=self.data_dir,
-            data_subdir=self.data_subdir,
-            # The one I/O-backed fact; cheap, since it stops at the first file.
-            data_dir_empty=mounting and _folder_is_empty(self.data_dir))
+            data_subdir=self.data_subdir, data_dir_empty=self.data_dir_empty,
+            checking=self.checking)
+
+    def look_at(self, widget, done, path: str, entry_file: str = "",
+                data_subdir: str = "", framework: str = "",
+                passive: bool = False) -> None:
+        """Ask the shell about a project, then call ``done(info, error)``.
+
+        Only the latest question is answered: a slow reply about a project
+        that has since been changed is dropped. ``passive`` is a re-check
+        nobody asked for, which doesn't hold up publishing. ``done`` must end
+        by calling changed().
+        """
+        self.look += 1
+        mine = self.look
+        if not passive:
+            self.checking = True
+            self.changed()
+
+        def finish(info, error) -> None:
+            if mine != self.look:
+                return
+            self.checking = False
+            done(info, error)
+
+        in_background(widget, lambda: backend.inspect_project(
+            path, entry_file=entry_file, data_subdir=data_subdir,
+            framework=framework), finish)
+
+
+def _epoch(stamp: str) -> float:
+    """The deploy label's UTC timestamp as seconds, or 0 if it isn't one."""
+    # calendar.timegm, not time.mktime minus time.timezone: the latter uses
+    # the zone's standard offset and so lands an hour out for half the year,
+    # which makes "published at" disagree with the clock the researcher
+    # pressed the button by.
+    import calendar
+    try:
+        return calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ"))
+    except (ValueError, OverflowError):
+        return 0
 
 
 def _friendly_time(stamp: str) -> str:
@@ -117,18 +204,10 @@ def _friendly_time(stamp: str) -> str:
     the shell, and a value this can't parse is more useful shown verbatim than
     silently dropped.
     """
-    if not stamp:
-        return ""
-    try:
-        # calendar.timegm, not time.mktime minus time.timezone: the latter
-        # uses the zone's standard offset and so lands an hour out for half
-        # the year, which makes "published at" disagree with the clock the
-        # researcher pressed the button by.
-        import calendar
-        local = time.localtime(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")))
-        return time.strftime("%d %b %Y at %H:%M", local)
-    except (ValueError, OverflowError):
+    when = _epoch(stamp)
+    if not when:
         return stamp
+    return time.strftime("%d %b %Y at %H:%M", time.localtime(when))
 
 
 def _folder_is_empty(path: str) -> bool:
@@ -372,7 +451,7 @@ class AppTab(ttk.Frame):
                   style="Title.TLabel").grid(row=0, column=0, sticky="w")
 
         self.choice = tk.StringVar(value="browse")
-        box = ttk.Frame(body)
+        self.box = box = ttk.Frame(body)
         box.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
         box.columnconfigure(0, weight=1)
 
@@ -430,6 +509,25 @@ class AppTab(ttk.Frame):
         self.notes_text = tk.Text(self.notes_box, height=6, wrap="word",
                                   state="disabled", font=("TkFixedFont", 10))
         self.notes_text.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
+
+        # -- when detection comes up empty. The same setting is under Advanced
+        # in step 3, but that tab can't be reached until a project is
+        # recognised, which is exactly when this is needed.
+        self.kind_box = ttk.LabelFrame(body, text="Not recognised?", padding=PAD)
+        self.kind_box.columnconfigure(2, weight=1)
+        WrapLabel(self.kind_box, wraplength=640, justify="left",
+                  text="If you know what kind of dashboard this is, choose it "
+                       "and try again.").grid(row=0, column=0, columnspan=3,
+                                              sticky="w")
+        self.kind_var = tk.StringVar()
+        self.kind_combo = ttk.Combobox(
+            self.kind_box, textvariable=self.kind_var, state="readonly", width=20,
+            values=list(progress.FRAMEWORK_NAMES.values()))
+        self.kind_combo.grid(row=1, column=0, sticky="w", pady=(PAD, 0))
+        ttk.Button(self.kind_box, text="Try again",
+                   command=self._try_kind).grid(row=1, column=1, padx=PAD,
+                                                pady=(PAD, 0))
+        self._failed = ("", "")
         self._switch()
 
     def _clear_panel(self) -> None:
@@ -478,67 +576,162 @@ class AppTab(ttk.Frame):
         if chosen:
             self.zip_var.set(chosen)
 
+    def _working(self, text: str) -> None:
+        """Say what's under way and grey out this tab's controls, or "" to
+        give them back."""
+        for frame in (self.box, self.panel, self.entry_box, self.kind_box):
+            _set_subtree_enabled(frame, not text)
+        self.result.set(text)
+
     def _clone(self) -> None:
-        try:
-            dest = backend.clone_repo(self.git_var.get())
-        except backend.BackendError as exc:
-            messagebox.showerror("Could not download", exc.full_text())
-            return
-        self._adopt(str(dest))
+        url = self.git_var.get()
+        self._working("Downloading… a large repository can take several minutes.")
+        in_background(self, lambda: backend.clone_repo(url),
+                      self._fetched("Could not download"))
 
     def _unzip(self) -> None:
-        try:
-            dest = backend.extract_zip(self.zip_var.get())
-        except backend.BackendError as exc:
-            messagebox.showerror("Could not unpack", exc.full_text())
-            return
-        self._adopt(str(dest))
+        path = self.zip_var.get()
+        self._working("Unpacking…")
+        in_background(self, lambda: backend.extract_zip(path),
+                      self._fetched("Could not unpack"))
 
-    def _adopt(self, path: str, entry_file: str = "") -> None:
+    def _fetched(self, failure_title: str):
+        def done(dest, error) -> None:
+            self._working("")
+            if error is not None:
+                self._show_entry(self.shared.info)
+                messagebox.showerror(failure_title, error.full_text())
+                return
+            self._adopt(str(dest))
+        return done
+
+    def _adopt(self, path: str, entry_file: str = "",
+               framework: str | None = None) -> None:
+        """Make this folder the project, once the shell has recognised it."""
         path = path.strip()
         if not path:
             return
-        # A different project starts its data choices over; re-picking the
-        # main file of the same project keeps them.
+        # "~/my-app" and a trailing slash are both natural to type. Relative
+        # to the home folder, since this app has no folder of its own.
+        path = os.path.normpath(os.path.join(os.path.expanduser("~"),
+                                             os.path.expanduser(path)))
+        self.path_var.set(path)
+        self.shared.chose = True
+        # A different project starts its choices over; re-picking the main
+        # file of the same project keeps them.
         new_project = path != self.shared.project_dir
         data_subdir = "data" if new_project else self.shared.data_subdir
-        try:
-            info = backend.inspect_project(path, entry_file=entry_file,
-                                           data_subdir=data_subdir)
-        except backend.BackendError as exc:
-            if entry_file and self.shared.project_dir == path:
-                # A rejected choice of main file. Keep the project as it was
-                # and put the dropdown back, rather than forgetting the
-                # whole folder over one bad pick.
-                messagebox.showerror("That file can't be used", exc.full_text())
-                self._show_entry(self.shared.info)
-                return
-            self.shared.project_dir = ""
-            self.shared.entry_file = ""
-            self.shared.info = None
-            self.shared.changed()
-            self.result.set("")
-            self.entry_box.grid_remove()
-            self.notes_box.grid_remove()
-            # Detection found nothing it recognised, but the folder does hold
-            # code — most often an app whose main file is shaped unusually.
-            # The researcher knows which file they run; let them say so.
-            if not entry_file and _has_code_files(path):
-                if messagebox.askyesno(
-                        "Which file is your dashboard?",
-                        exc.full_text() + "\n\nIf you know which file starts "
-                        "your dashboard — the one you open and run in RStudio, "
-                        "say — you can choose it yourself.\n\nChoose it now?"):
-                    self._choose_entry(path)
-                return
-            messagebox.showerror("This doesn't look like a dashboard yet",
-                                 exc.full_text())
+        if framework is None:
+            framework = "" if new_project else self.shared.framework
+        self._working("Looking at your project…")
+        self.shared.look_at(
+            self, lambda info, error: self._adopted(
+                info, error, path, entry_file, framework, data_subdir),
+            path, entry_file=entry_file, data_subdir=data_subdir,
+            framework=framework)
+
+    def _adopted(self, info, error, path: str, entry_file: str,
+                 framework: str, data_subdir: str) -> None:
+        self._working("")
+        if error is not None:
+            self._not_adopted(error, path, entry_file, framework)
             return
-        self.shared.entry_file = entry_file
-        if new_project:
-            self.shared.data_subdir = data_subdir
-            self.shared.data_mode = ""
+        shared = self.shared
+        if path != shared.project_dir:
+            shared.data_subdir = data_subdir
+            shared.data_mode = ""
+            # Not the last project's folder: that would attach one
+            # dashboard's data to another without anyone having said so.
+            shared.data_dir = shared.default_data_dir
+        shared.entry_file = entry_file
+        shared.framework = framework
         self._apply(path, info)
+
+    def _not_adopted(self, error, path: str, entry_file: str,
+                     framework: str) -> None:
+        shared = self.shared
+        has_code = _has_code_files(path)
+        self._failed = (path, entry_file)
+        if (entry_file or framework) and shared.project_dir == path:
+            # A rejected change to the current project. Keep it as it was and
+            # put the controls back, rather than forgetting the whole folder
+            # over one bad pick.
+            shared.changed()
+            self._show_entry(shared.info)
+            if entry_file.endswith(".py"):
+                self._show_kind_box()
+            messagebox.showerror("That can't be used", error.full_text())
+            return
+        shared.project_dir = ""
+        shared.entry_file = ""
+        shared.framework = ""
+        shared.info = None
+        shared.changed()
+        self.entry_box.grid_remove()
+        self.notes_box.grid_remove()
+        # Detection found nothing it recognised, but the folder does hold
+        # code — most often an app whose main file is shaped unusually. The
+        # researcher knows which file they run; let them say so.
+        if has_code:
+            self._show_kind_box(framework)
+        else:
+            self.kind_box.grid_remove()
+        if has_code and not entry_file:
+            if messagebox.askyesno(
+                    "Which file is your dashboard?",
+                    error.full_text() + "\n\nIf you know which file starts "
+                    "your dashboard — the one you open and run in RStudio, "
+                    "say — you can choose it yourself.\n\nChoose it now?"):
+                self._choose_entry(path, framework)
+            return
+        messagebox.showerror("This doesn't look like a dashboard yet",
+                             error.full_text())
+
+    def _show_kind_box(self, framework: str = "") -> None:
+        self.kind_var.set(progress.FRAMEWORK_NAMES.get(framework, ""))
+        self.kind_box.grid(row=6, column=0, sticky="ew", pady=(PAD, 0))
+
+    def _try_kind(self) -> None:
+        for key, name in progress.FRAMEWORK_NAMES.items():
+            if name == self.kind_var.get():
+                path, entry_file = self._failed
+                self._adopt(path, entry_file, framework=key)
+                return
+        messagebox.showinfo("Choose one first",
+                            "Choose what kind of dashboard this is, then press "
+                            "Try again.")
+
+    def set_framework(self, framework: str) -> None:
+        """Step 3's "Force framework": the same setting, for this project."""
+        if self.shared.info is not None and framework != self.shared.framework:
+            self._adopt(self.shared.project_dir, self.shared.entry_file, framework)
+
+    def recheck(self, done=None) -> None:
+        """Look at the current project again, in case its files have changed.
+
+        A project is edited while this window is open: a requirements.txt
+        added because step 1 asked for one, a second app file. ``done(error)``
+        is called afterwards when given; without it this is a quiet
+        background check, and a failure waits for the next publish to be
+        reported.
+        """
+        shared = self.shared
+        if shared.info is None or shared.checking or shared.build == "building":
+            return
+
+        def finish(info, error) -> None:
+            if info is not None and info != shared.info:
+                shared.info = info
+                self._show_entry(info)
+                self._show_notes(info)
+            shared.changed()
+            if done is not None:
+                done(error)
+
+        shared.look_at(self, finish, shared.project_dir,
+                       entry_file=shared.entry_file,
+                       data_subdir=shared.data_subdir,
+                       framework=shared.framework, passive=done is None)
 
     def _entry_picked(self, _event=None) -> None:
         chosen = self.entry_var.get()
@@ -547,7 +740,8 @@ class AppTab(ttk.Frame):
             return
         self._adopt(self.shared.project_dir, entry_file=chosen)
 
-    def _choose_entry(self, project_dir: str = "") -> None:
+    def _choose_entry(self, project_dir: str = "",
+                      framework: str | None = None) -> None:
         from pathlib import Path
         project_dir = project_dir or self.shared.project_dir
         if not project_dir:
@@ -572,7 +766,7 @@ class AppTab(ttk.Frame):
                 f"The main file has to be inside\n{project_dir}\n"
                 "— your dashboard is published from that folder.")
             return
-        self._adopt(project_dir, entry_file=relative.as_posix())
+        self._adopt(project_dir, relative.as_posix(), framework)
 
     def _show_notes(self, info: backend.ProjectInfo | None) -> None:
         notes = info.code_notes if info is not None else []
@@ -625,28 +819,16 @@ class AppTab(ttk.Frame):
         else:
             self.entry_note.set("")
 
-    def show_restored(self, path: str, info: backend.ProjectInfo, when: str,
-                      entry_file: str = "", data_subdir: str = "") -> None:
-        """Reopen on the project the running dashboard was published from.
-
-        Worded as *currently published* rather than *selected*, and explicit
-        that the folder may have moved on since. The container records where
-        it was built from, not a copy of what was in that folder at the time,
-        so the two can genuinely differ — and implying otherwise would be the
-        same class of overclaim as calling a liveness check a success.
-        """
-        self.path_var.set(path)
+    def show_restored(self, path: str, info: backend.ProjectInfo, message: str,
+                      entry_file: str = "", data_subdir: str = "",
+                      framework: str = "") -> None:
+        """Reopen on a project this window didn't pick itself."""
         self.shared.entry_file = entry_file
+        self.shared.framework = framework
         self.shared.data_subdir = data_subdir or "data"
         self.shared.data_mode = ""
         self._apply(path, info)
-        published = f" on {when}" if when else ""
-        self.result.set(
-            f"Currently published: the {info.framework} dashboard in {path}"
-            f"{published}.\n\n"
-            "This is what your instance is serving now. If the code in that "
-            "folder has changed since, publishing again in step 3 picks up "
-            "those changes.")
+        self.result.set(message)
 
     def show_missing(self, path: str) -> None:
         """Explain a published dashboard whose source folder has gone.
@@ -668,6 +850,7 @@ class AppTab(ttk.Frame):
         self.shared.project_dir = path
         self.shared.info = info
         self.shared.changed()
+        self.kind_box.grid_remove()
         self._show_entry(info)
         self._show_notes(info)
         self.path_var.set(path)
@@ -734,7 +917,8 @@ class DataTab(ttk.Frame):
         name_box.columnconfigure(2, weight=1)
         ttk.Label(name_box, text="Folder name:").grid(row=0, column=0, sticky="w")
         self.subdir_var = tk.StringVar(value="data")
-        subdir_entry = ttk.Entry(name_box, textvariable=self.subdir_var, width=18)
+        self.subdir_entry = subdir_entry = ttk.Entry(
+            name_box, textvariable=self.subdir_var, width=18)
         subdir_entry.grid(row=0, column=1, sticky="w", padx=PAD)
         subdir_entry.bind("<Return>", lambda _e: self._apply_subdir())
         subdir_entry.bind("<FocusOut>", lambda _e: self._apply_subdir())
@@ -750,6 +934,14 @@ class DataTab(ttk.Frame):
         dest_box.columnconfigure(0, weight=1)
 
         self.locations: list[volumes.Location] = []
+        # The place shared.data_dir is in, when it's one of the above.
+        self.selected_location: volumes.Location | None = None
+        # Set when a chosen folder turned out to be gone, so nothing else is
+        # quietly picked in its place.
+        self._lost_choice = False
+        self._persist_key: tuple | None = None
+        self._route_shown: tuple | None = None
+        self._public_ip = ""
         self.loc_list = tk.Listbox(dest_box, height=4, exportselection=False)
         self.loc_list.grid(row=0, column=0, sticky="ew")
         self.loc_list.bind("<<ListboxSelect>>", self._pick_location)
@@ -785,9 +977,7 @@ class DataTab(ttk.Frame):
         route_box.columnconfigure(0, weight=1)
 
         self.route_var = tk.StringVar(value="cloud")
-        self.routes = transfer.build_routes(
-            backend.public_ip(), backend.username(), "")
-        for i, route in enumerate(self.routes):
+        for i, route in enumerate(transfer.build_routes("", backend.username(), "")):
             ttk.Radiobutton(route_box, text=route.title, value=route.key,
                             variable=self.route_var,
                             command=self._show_route).grid(row=i, column=0, sticky="w")
@@ -801,15 +991,21 @@ class DataTab(ttk.Frame):
         check_box.grid(row=4, column=0, sticky="ew", pady=(PAD, 0))
         check_box.columnconfigure(0, weight=1)
         check_box.rowconfigure(1, weight=1)
-        ttk.Button(check_box, text="Look in that folder now",
-                   command=self._verify).grid(row=0, column=0, sticky="w")
+        self.verify_btn = ttk.Button(check_box, text="Look in that folder now",
+                                     command=self._verify)
+        self.verify_btn.grid(row=0, column=0, sticky="w")
         self.verify_out = tk.Text(check_box, height=6, wrap="none",
                                   state="disabled", font=("TkFixedFont", 10))
         self.verify_out.grid(row=1, column=0, sticky="nsew", pady=(PAD, 0))
 
-        self._load_locations()
-        self._show_route()
         self._refresh_header()
+        self._load_locations()
+        # Asks a service on the internet, so it can take a while or fail.
+        in_background(self, backend.public_ip, self._got_public_ip)
+
+    def _got_public_ip(self, ip, error) -> None:
+        self._public_ip = ip or ""
+        self._show_route()
 
     def _refresh_header(self) -> None:
         """Re-render for the current project. A Shared listener.
@@ -817,6 +1013,8 @@ class DataTab(ttk.Frame):
         The default data_mode is chosen in Shared.changed(), before any
         listener runs, so this only ever reads it.
         """
+        self._sync_locations()
+        self._show_route()
         info = self.shared.info
         if info is None:
             self.header.set("Choose your dashboard in step 1 first.")
@@ -827,7 +1025,10 @@ class DataTab(ttk.Frame):
             return
 
         self.mode_var.set(self.shared.data_mode)
-        self.subdir_var.set(self.shared.data_subdir)
+        # This runs on every 30-second refresh; leave a name being typed alone.
+        # Asked of Tk directly: focus_get() fails while a dropdown is open.
+        if str(self.tk.call("focus")) != str(self.subdir_entry):
+            self.subdir_var.set(self.shared.data_subdir)
 
         self.header.set(
             "Your dashboard can only read files it can see on this server. "
@@ -881,36 +1082,72 @@ class DataTab(ttk.Frame):
         if not name or name == self.shared.data_subdir or self.shared.info is None:
             self.subdir_var.set(self.shared.data_subdir)
             return
-        try:
-            info = backend.inspect_project(self.shared.project_dir,
-                                           entry_file=self.shared.entry_file,
-                                           data_subdir=name)
-        except backend.BackendError as exc:
-            messagebox.showerror("That folder name can't be used", exc.full_text())
-            self.subdir_var.set(self.shared.data_subdir)
+        if self.shared.checking:
+            self.after(300, self._apply_subdir)
             return
-        self.shared.data_subdir = name
-        self.shared.info = info
-        self.shared.changed()
+
+        def done(info, error) -> None:
+            if error is None:
+                self.shared.data_subdir = name
+                self.shared.info = info
+            self.shared.changed()
+            self.subdir_var.set(self.shared.data_subdir)
+            if error is not None:
+                messagebox.showerror("That folder name can't be used",
+                                     error.full_text())
+
+        self.shared.look_at(self, done, self.shared.project_dir,
+                            entry_file=self.shared.entry_file, data_subdir=name,
+                            framework=self.shared.framework)
 
     def _load_locations(self) -> None:
-        lsblk_text, findmnt_text = backend.read_block_devices()
-        self.locations = volumes.discover_locations(lsblk_text, findmnt_text)
+        in_background(
+            self,
+            lambda: volumes.discover_locations(*backend.read_block_devices()),
+            self._show_locations)
+
+    def _show_locations(self, locations, error) -> None:
+        """Fill the list, without changing a choice already made."""
+        if error is not None:
+            return
+        self.locations = locations
+        self.loc_list.configure(state="normal")   # a disabled one ignores this
         self.loc_list.delete(0, "end")
-        for loc in self.locations:
+        for loc in locations:
             self.loc_list.insert("end", loc.describe())
 
-        # Preselect a mounted storage volume, since that is nearly always
-        # the right answer and there's usually exactly one. Never preselect
-        # the home directory: it's on the instance's root disk, so silently
-        # defaulting to it would put a research dataset somewhere small and
-        # impermanent without the researcher ever choosing it. With no
-        # volume attached, leave this unanswered so the choice is deliberate.
+        # Preselect the mounted storage volume, since that is nearly always
+        # the right answer — but only when there's exactly one, and only when
+        # nothing has been chosen. Never the home directory: it's on the
+        # instance's root disk, so silently defaulting to it would put a
+        # research dataset somewhere small and impermanent without the
+        # researcher ever choosing it.
+        mounted = [loc.path for loc in locations if loc.kind == "volume"]
+        self.shared.default_data_dir = mounted[0] if len(mounted) == 1 else ""
+        if self.shared.data_dir and not os.path.isdir(self.shared.data_dir):
+            self.shared.data_dir = ""
+            self._lost_choice = True
+        elif not self.shared.data_dir and not self._lost_choice:
+            self.shared.data_dir = self.shared.default_data_dir
+        self._persist_key = None                  # ask again about this too
+        self.shared.changed()
+
+    def _sync_locations(self) -> None:
+        """Make the list, and what's said about the volume, match data_dir."""
+        chosen = self.shared.data_dir
+        self.loc_list.configure(state="normal")
+        self.loc_list.selection_clear(0, "end")
+        self.selected_location = None
         for i, loc in enumerate(self.locations):
-            if loc.kind == "volume":
+            if not loc.path or not chosen:
+                continue
+            if chosen == loc.path:
                 self.loc_list.selection_set(i)
-                self._select(loc)
-                break
+            if chosen == loc.path or chosen.startswith(loc.path.rstrip("/") + "/"):
+                # Volumes are listed before the home folder, so the first
+                # match is the most particular one.
+                self.selected_location = self.selected_location or loc
+        self._update_persist()
 
     def _pick_location(self, _event=None) -> None:
         sel = self.loc_list.curselection()
@@ -922,56 +1159,48 @@ class DataTab(ttk.Frame):
                 "Not ready to use",
                 loc.describe() + "\n\nAttach and mount it in Exosphere first, "
                 "then press Refresh.")
+            self._refresh_header()     # puts the highlight back
             return
-        self._select(loc)
+        self._choose(loc.path)
 
-    def _select(self, loc: volumes.Location) -> None:
-        self.shared.data_dir = loc.path
-        self.selected_location = loc
-        self.shared.changed()
-        self._update_mapping()
-        self._show_route()
-        if loc.on_root_disk:
-            self.mapping.set(self.mapping.get() +
-                             "\nNote: this is the system disk — fine for trying "
-                             "things out, but use a storage volume for real data.")
-        self._update_persist()
-
-    def show_restored(self, path: str) -> None:
-        """Reselect the data folder the running dashboard was published with.
-
-        Matched against the discovered locations so the list highlights it and
-        the volume-specific extras (free space, the reboot-persistence offer)
-        behave exactly as they would after picking it by hand. A path that
-        isn't one of those — a plain folder chosen with "Choose another
-        folder…" — is still restored, just without the volume extras.
-        """
-        if not path:
-            return
-        self.shared.data_mode = "mount"
-        for i, loc in enumerate(self.locations):
-            if loc.path == path:
-                self.loc_list.selection_clear(0, "end")
-                self.loc_list.selection_set(i)
-                self._select(loc)
-                return
+    def _choose(self, path: str) -> None:
+        self._lost_choice = False
         self.shared.data_dir = path
         self.shared.changed()
-        self._update_mapping()
-        self._show_route()
+
+    def show_restored(self, path: str) -> None:
+        """Reselect the data folder a dashboard was published with, or, with
+        "", that its data was published inside it."""
+        self.shared.data_mode = "mount" if path else "bundle"
+        if path:
+            self._lost_choice = not os.path.isdir(path)
+            self.shared.data_dir = "" if self._lost_choice else path
+        self.shared.changed()
 
     def _update_persist(self) -> None:
         """Offer reboot persistence only when it's both possible and needed."""
-        loc = getattr(self, "selected_location", None)
-        if loc is None or loc.kind != "volume" or not loc.uuid:
-            self.persist_row.grid_forget()
+        loc = self.selected_location
+        key = (loc.uuid, loc.path) if loc is not None else None
+        if key == self._persist_key:
             return
+        self._persist_key = key
+        self.persist_row.grid_forget()
+        if loc is None or loc.kind != "volume" or not loc.uuid:
+            return
+        in_background(
+            self, lambda: backend.mount_persistence(loc.uuid, loc.path),
+            lambda result, error: self._show_persist(key, result or ("", "")))
 
-        state, where = backend.mount_persistence(loc.uuid, loc.path)
-        if state == "persisted":
+    def _show_persist(self, key: tuple, result: tuple[str, str]) -> None:
+        if key != self._persist_key:       # another folder since
+            return
+        state, where = result
+        if state in ("persisted", "exosphere"):
             self.persist_note.set(
-                "This volume is already set to reconnect automatically after "
-                "a reboot.")
+                "This volume reconnects by itself after a reboot."
+                if state == "persisted" else
+                "Exosphere reconnects this volume by itself after a reboot, "
+                "for as long as it's attached to this instance.")
             self.persist_btn.grid_remove()
         elif state == "elsewhere":
             self.persist_note.set(
@@ -985,12 +1214,11 @@ class DataTab(ttk.Frame):
                 "with no data. This is worth fixing once.")
             self.persist_btn.grid()
         else:
-            self.persist_row.grid_forget()
             return
         self.persist_row.grid(row=3, column=0, sticky="ew", pady=(PAD, 0))
 
     def _persist(self) -> None:
-        loc = getattr(self, "selected_location", None)
+        loc = self.selected_location
         if loc is None:
             return
         preview = backend.fstab_preview(loc.uuid, loc.path, loc.fstype)
@@ -1003,25 +1231,28 @@ class DataTab(ttk.Frame):
                 "start normally even if this volume is ever removed. The "
                 "current file is backed up first, and the change is undone "
                 "automatically if it doesn't validate.\n\n"
-                "You'll be asked for an administrator password. Continue?"):
+                "You may be asked for an administrator password. Continue?"):
             return
-        try:
-            out = backend.persist_mount(loc.uuid, loc.path, loc.fstype)
-        except backend.BackendError as exc:
-            messagebox.showerror("Could not make it permanent", exc.full_text())
-            return
-        messagebox.showinfo(
-            "Done",
-            out.strip() or "This volume will now reconnect after a reboot.")
-        self._update_persist()
+        self.persist_btn.state(["disabled"])
+
+        def done(out, error) -> None:
+            self.persist_btn.state(["!disabled"])
+            if error is not None:
+                messagebox.showerror("Could not make it permanent", error.full_text())
+                return
+            self._persist_key = None
+            self._update_persist()
+            messagebox.showinfo(
+                "Done",
+                out.strip() or "This volume will now reconnect after a reboot.")
+
+        in_background(
+            self, lambda: backend.persist_mount(loc.uuid, loc.path, loc.fstype), done)
 
     def _browse(self) -> None:
         chosen = filedialog.askdirectory(title="Select the folder holding your data")
         if chosen:
-            self.shared.data_dir = chosen
-            self.shared.changed()
-            self._update_mapping()
-            self._show_route()
+            self._choose(chosen)
 
     def _update_mapping(self) -> None:
         info = self.shared.info
@@ -1032,12 +1263,22 @@ class DataTab(ttk.Frame):
             self.mapping.set(f"Selected: {self.shared.data_dir}")
         else:
             self.mapping.set("")
+        if self.selected_location is not None and self.selected_location.on_root_disk:
+            self.mapping.set(self.mapping.get() +
+                             "\nNote: this is the system disk — fine for trying "
+                             "things out, but use a storage volume for real data.")
 
     def _show_route(self) -> None:
+        dest = self.shared.data_dir
+        # Called on every refresh, but rebuilt only when something it shows
+        # has changed: rebuilding would drop a half-made text selection.
+        wanted = (self.route_var.get(), dest, self._public_ip)
+        if wanted == self._route_shown:
+            return
+        self._route_shown = wanted
         for child in self.route_panel.winfo_children():
             child.destroy()
-        dest = self.shared.data_dir
-        routes = transfer.build_routes(backend.public_ip(), backend.username(), dest)
+        routes = transfer.build_routes(self._public_ip, backend.username(), dest)
         route = next(r for r in routes if r.key == self.route_var.get())
 
         WrapLabel(self.route_panel, text=route.blurb, wraplength=620,
@@ -1066,8 +1307,7 @@ class DataTab(ttk.Frame):
                        command=lambda f=route.folder: backend.open_folder(f)).grid(
                 row=0, column=len(route.links), padx=(0, PAD))
         # Rebuilt widgets start enabled; keep them in step with the mode.
-        if hasattr(self, "mount_caption"):
-            self._apply_mode_enabled()
+        self._apply_mode_enabled()
 
     def _verify(self) -> None:
         target = self.shared.data_dir
@@ -1075,10 +1315,20 @@ class DataTab(ttk.Frame):
             messagebox.showinfo("Pick a folder first",
                                 "Choose where your data will live, above.")
             return
-        summary = transfer.summarise_folder(target)
+        self._set_verify("Looking…")
+        self.verify_btn.state(["disabled"])
+
+        def done(summary, error) -> None:
+            self._apply_mode_enabled()
+            self._set_verify(summary if error is None else error.full_text())
+            self.shared.changed()      # it may have stopped being empty
+
+        in_background(self, lambda: transfer.summarise_folder(target), done)
+
+    def _set_verify(self, text: str) -> None:
         self.verify_out.configure(state="normal")
         self.verify_out.delete("1.0", "end")
-        self.verify_out.insert("1.0", summary)
+        self.verify_out.insert("1.0", text)
         self.verify_out.configure(state="disabled")
 
 
@@ -1086,9 +1336,14 @@ class DataTab(ttk.Frame):
 # Tab 3 — publish
 # --------------------------------------------------------------------------
 class DeployTab(ttk.Frame):
-    def __init__(self, parent, shared: Shared) -> None:
+    # Exit statuses that mean "told to stop" rather than "went wrong":
+    # 128 plus the signal, for Ctrl-C, SIGKILL and SIGTERM.
+    STOP_CODES = (130, runner.KILLED_EXIT_CODE, 143)
+
+    def __init__(self, parent, shared: Shared, app_tab: AppTab) -> None:
         super().__init__(parent, padding=PAD)
         self.shared = shared
+        self.app_tab = app_tab
         self.shared.listeners.append(self._refresh)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(3, weight=1)
@@ -1115,9 +1370,12 @@ class DeployTab(ttk.Frame):
         self.framework_var = tk.StringVar()
         self.port_var = tk.StringVar()
         ttk.Label(adv, text="Force framework:").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(adv, textvariable=self.framework_var, width=16,
-                     values=["", "r-shiny", "dash", "python-shiny", "streamlit"],
-                     state="readonly").grid(row=0, column=1, padx=PAD)
+        combo = ttk.Combobox(adv, textvariable=self.framework_var, width=16,
+                             values=["", *progress.FRAMEWORK_NAMES],
+                             state="readonly")
+        combo.grid(row=0, column=1, padx=PAD)
+        combo.bind("<<ComboboxSelected>>",
+                   lambda _e: self.app_tab.set_framework(self.framework_var.get()))
         ttk.Label(adv, text="App's internal port:").grid(row=0, column=2, sticky="w")
         ttk.Entry(adv, textvariable=self.port_var, width=8).grid(row=0, column=3, padx=PAD)
 
@@ -1183,9 +1441,10 @@ class DeployTab(ttk.Frame):
         self.tailer: runner.LogTailer | None = None
         self._tick_id: str | None = None
         self.on_deployed = lambda: None
+        # Between pressing Stop and the build having stopped.
+        self._stopping = False
 
         self._refresh()
-        self._reattach()
 
     def _toggle_advanced(self) -> None:
         self._adv_open = not self._adv_open
@@ -1209,8 +1468,9 @@ class DeployTab(ttk.Frame):
         # R dashboard fail with "Rscript: not found".
         if self.shared.project_dir != self._overrides_project:
             self._overrides_project = self.shared.project_dir
-            for var in (self.framework_var, self.port_var, self.base_image_var):
+            for var in (self.port_var, self.base_image_var):
                 var.set("")
+        self.framework_var.set(self.shared.framework)
 
         plan = self.shared.plan
         self.deploy_label.set(plan.publish_label)
@@ -1276,7 +1536,7 @@ class DeployTab(ttk.Frame):
             # own data/, so an empty one doesn't merely add nothing — it
             # hides whatever the project shipped, and the app then dies at
             # startup looking for files that were there a moment ago.
-            if _folder_is_empty(self.shared.data_dir):
+            if self.shared.data_dir_empty:
                 lines.append(
                     "\n  WARNING: that folder is empty. It will be mounted over "
                     "the app's own data folder, hiding anything the project "
@@ -1289,7 +1549,20 @@ class DeployTab(ttk.Frame):
 
     def _deploy(self) -> None:
         plan = self.shared.plan
-        if self.shared.info is None or not plan.publish_ready:
+        if (self.shared.info is None or not plan.publish_ready
+                or self.handle is not None):
+            return
+        # Published as the folder is now, not as it was when it was picked.
+        self.app_tab.recheck(self._deploy_checked)
+
+    def _deploy_checked(self, error) -> None:
+        if error is not None:
+            messagebox.showerror("This can't be published as it is now",
+                                 error.full_text())
+            return
+        plan = self.shared.plan
+        if not plan.publish_ready:
+            messagebox.showinfo("Your project has changed", plan.publish_reason)
             return
         if plan.needs_confirm:
             live = self.shared.live
@@ -1304,29 +1577,46 @@ class DeployTab(ttk.Frame):
                     "it back you'd publish its folder again.\n\nReplace it?",
                     icon="warning"):
                 return
-        self.log.configure(state="normal")
-        self.log.delete("1.0", "end")
-        self.log.configure(state="disabled")
         mounting = self.shared.data_mode == "mount"
-        handle = backend.start_deploy(
-            self.shared.project_dir,
-            data_dir=self.shared.data_dir if mounting else "",
-            data_subdir=self.shared.data_subdir,
-            # Only meaningful when the project has its own data folder; the
-            # shell needs to be told explicitly rather than asked on a
-            # terminal the GUI doesn't have.
-            bundle_data=not mounting and self.shared.info.has_data_dir,
-            entry_file=self.shared.entry_file,
-            framework=self.framework_var.get().strip(),
-            container_port=self.port_var.get().strip(),
-            base_image=self.base_image_var.get().strip())
+        try:
+            handle = backend.start_deploy(
+                self.shared.project_dir,
+                data_dir=self.shared.data_dir if mounting else "",
+                data_subdir=self.shared.data_subdir,
+                # Only meaningful when the project has its own data folder;
+                # the shell needs to be told explicitly rather than asked on
+                # a terminal the GUI doesn't have.
+                bundle_data=not mounting and self.shared.info.has_data_dir,
+                entry_file=self.shared.entry_file,
+                framework=self.shared.framework,
+                container_port=self.port_var.get().strip(),
+                base_image=self.base_image_var.get().strip())
+        except backend.AlreadyRunning as exc:
+            self._attach(exc.handle)
+            messagebox.showinfo(
+                "Already publishing",
+                f"{exc}\n\nIts progress is shown here now. Yours hasn't been "
+                "started; publish again when this one has finished.")
+            return
+        except backend.BackendError as exc:
+            messagebox.showerror("Publishing couldn't start", exc.full_text())
+            return
         self._attach(handle)
 
+    def _set_log(self, text: str) -> None:
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.insert("1.0", text)
+        self.log.see("end")
+        self.log.configure(state="disabled")
+
     def _attach(self, handle: backend.RunHandle) -> None:
+        """Follow a publish: one just started, or one already under way."""
         self.handle = handle
+        self._stopping = False
+        self._set_log("")
         self.shared.build = "building"
         self.shared.changed()
-        self.deploy_btn.configure(state="disabled")
         self.cancel_btn.configure(state="normal")
         self.tailer = runner.LogTailer(
             handle,
@@ -1337,37 +1627,42 @@ class DeployTab(ttk.Frame):
 
     def _tick(self) -> None:
         if self.tailer is not None and self.handle is not None:
-            self.elapsed.configure(text=f"Working… {self.tailer.elapsed()} elapsed")
+            self.elapsed.configure(
+                text="Stopping…" if self._stopping
+                else f"Working… {self.tailer.elapsed()} elapsed")
             self._tick_id = self.after(1000, self._tick)
 
     def _finished(self, code: int) -> None:
         if self._tick_id is not None:
             self.after_cancel(self._tick_id)
             self._tick_id = None
+        handle, stopping = self.handle, self._stopping
         self.handle = None
         self.tailer = None
+        self._stopping = False
+        if handle is not None:
+            backend.mark_seen(handle)
         self.cancel_btn.configure(state="disabled")
         self.elapsed.configure(text="")
-        self.shared.build = ("done" if code == 0
-                             else "" if code == runner.KILLED_EXIT_CODE
-                             else "failed")
+        stopped = code != 0 and (stopping or code in self.STOP_CODES)
+        self.shared.build = "done" if code == 0 else "" if stopped else "failed"
         self.shared.changed()
         self.on_deployed()
 
         if code == 0:
-            url = backend.container_status().get("url", "")
-            # Not "success": run_smoke_test only proves the app answered.
-            # Shiny and Streamlit show script errors in the browser and
-            # still return 200, so looking at it is the only real check.
-            body = ("Your dashboard is published"
-                    + (f" at:\n{url}" if url else ".")
-                    + "\n\nOpen it and check it looks the way you expect.")
-            if url and messagebox.askyesno("Published", body + "\n\nOpen it now?"):
-                backend.open_in_browser(url)
-            elif not url:
-                messagebox.showinfo("Published", body)
-        elif code == runner.KILLED_EXIT_CODE:
-            messagebox.showinfo("Stopped", "The build was stopped.")
+            in_background(self, backend.container_status,
+                          lambda st, error: self._published((st or {}).get("url", "")))
+        elif stopping:
+            messagebox.showinfo(
+                "Stopped",
+                "Publishing was stopped. The bar at the top shows what's live "
+                "now.")
+        elif stopped:
+            messagebox.showwarning(
+                "Stopped",
+                "Publishing was stopped before it finished, from somewhere "
+                "other than this window. The bar at the top shows what's live "
+                "now. If you didn't stop it, the progress log may say why.")
         else:
             messagebox.showerror(
                 "It didn't finish",
@@ -1375,17 +1670,53 @@ class DeployTab(ttk.Frame):
                 "the end of the progress log. The full log was saved in:\n"
                 f"{backend.LOG_DIR}")
 
-    def _cancel(self) -> None:
-        if self.handle and messagebox.askyesno(
-                "Stop?", "Stop building? You'll have to start again."):
-            backend.cancel(self.handle)
+    def _published(self, url: str) -> None:
+        # Not "success": run_smoke_test only proves the app answered. Shiny
+        # and Streamlit show script errors in the browser and still return
+        # 200, so looking at it is the only real check.
+        body = ("Your dashboard is published"
+                + (f" at:\n{url}" if url else ".")
+                + "\n\nOpen it and check it looks the way you expect.")
+        if not url:
+            messagebox.showinfo("Published", body)
+        elif messagebox.askyesno("Published", body + "\n\nOpen it now?"):
+            backend.open_in_browser(url)
 
-    def _reattach(self) -> None:
-        existing = backend.find_running_build()
-        if existing is not None:
-            self.summary.set("A publish started earlier is still running — "
-                             "picking it back up.")
-            self._attach(existing)
+    def _cancel(self) -> None:
+        handle = self.handle
+        if handle is None or not messagebox.askyesno(
+                "Stop?", "Stop building? You'll have to start again."):
+            return
+        # It can finish, or another can start, while the question is open.
+        if self.handle is not handle:
+            return
+        self._stopping = True
+        self.cancel_btn.configure(state="disabled")
+        self.elapsed.configure(text="Stopping…")
+
+        def done(_result, error) -> None:
+            if error is not None:
+                self._stopping = False
+                if self.handle is handle:
+                    self.cancel_btn.configure(state="normal")
+                messagebox.showerror("That didn't work", error.full_text())
+
+        in_background(self, lambda: backend.cancel(handle), done)
+
+    def show_last_failure(self, run: backend.RunHandle) -> None:
+        """Report a publish that ended badly with no window open to say so."""
+        text = runner.read_tail(run.log_path)
+        if run.exit_code() in (None, *self.STOP_CODES):
+            text += ("\n[publishing was cut off here before it finished, most "
+                     "likely because the server restarted]\n")
+        self._set_log(text)
+        backend.mark_seen(run)
+        self.shared.build = "failed"
+        self.shared.changed()
+
+    def restore_overrides(self, port: str, base_image: str) -> None:
+        self.port_var.set(port)
+        self.base_image_var.set(base_image)
 
 
 # --------------------------------------------------------------------------
@@ -1440,8 +1771,9 @@ class ManageTab(ttk.Frame):
         ttk.Checkbutton(row2, text="Keep checking automatically",
                         variable=self.auto_refresh,
                         command=self._auto_toggled).grid(row=0, column=0)
-        ttk.Button(row2, text="Save a report to send for help",
-                   command=self._save_report).grid(row=0, column=1, padx=PAD)
+        self.report_btn = ttk.Button(row2, text="Save a report to send for help",
+                                     command=self._save_report)
+        self.report_btn.grid(row=0, column=1, padx=PAD)
         self.checked_at = tk.StringVar(value="")
         ttk.Label(row2, textvariable=self.checked_at,
                   style="Muted.TLabel").grid(row=0, column=2, sticky="w")
@@ -1529,16 +1861,21 @@ class ManageTab(ttk.Frame):
         self.logs.configure(yscrollcommand=bar.set)
         log_buttons = ttk.Frame(log_box)
         log_buttons.grid(row=1, column=0, sticky="w", pady=(PAD, 0))
-        ttk.Button(log_buttons, text="Show latest", command=self._show_logs).grid(row=0, column=0)
-        ttk.Button(log_buttons, text="Save to a file…", command=self._save_logs).grid(
-            row=0, column=1, padx=PAD)
+        self.logs_btn = ttk.Button(log_buttons, text="Show latest",
+                                   command=self._show_logs)
+        self.logs_btn.grid(row=0, column=0)
+        self.save_logs_btn = ttk.Button(log_buttons, text="Save to a file…",
+                                        command=self._save_logs)
+        self.save_logs_btn.grid(row=0, column=1, padx=PAD)
 
         self.url = ""
-        # One queue carrying both probes: they are gathered by a single worker
-        # so the tab can never render a health verdict and a disk figure taken
-        # at meaningfully different times.
-        self._health_queue: queue.Queue[dict] = queue.Queue()
         self._health_pending = False
+        self._health_again = False
+        # While these run, a check that finishes mustn't hand back the buttons
+        # that started them.
+        self._action_busy = False
+        self._cleanup_busy = False
+        self.on_changed = lambda: None
         self._auto_job: str | None = None
         self.refresh()
         self._schedule_auto()
@@ -1572,28 +1909,35 @@ class ManageTab(ttk.Frame):
         constantly being re-diagnosed.
         """
         if self._health_pending:
+            # The one under way may have looked before whatever just changed.
+            self._health_again = self._health_again or not quiet
             return
         self._health_pending = True
         if not quiet:
             self.status.set("Checking…")
 
-        def work() -> None:
+        def work() -> dict:
+            # Both from one worker, so the tab can never show a verdict and a
+            # disk figure taken at meaningfully different times.
             payload: dict = {}
             try:
                 payload["health"] = backend.health()
-            except Exception as exc:      # never let a worker thread die silently
+            except backend.BackendError as exc:
                 payload["health"] = {"verdict": "", "detail": str(exc)}
             try:
                 payload["disk"] = backend.disk()
-            except Exception:
+            except backend.BackendError:
                 # Storage is secondary. A failure here must not cost the
                 # researcher the health verdict, which is the reason they
                 # opened this tab.
                 payload["disk"] = {}
-            self._health_queue.put(payload)
+            if not payload["health"]:
+                # manage.sh unavailable or it failed outright. Fall back to
+                # the simpler status call rather than showing nothing.
+                payload["status"] = backend.container_status()
+            return payload
 
-        threading.Thread(target=work, daemon=True).start()
-        self.after(150, self._drain_health)
+        in_background(self, work, self._apply_health)
 
     def _schedule_auto(self) -> None:
         """Queue the next automatic poll, replacing any already queued."""
@@ -1622,26 +1966,24 @@ class ManageTab(ttk.Frame):
             self.after_cancel(self._auto_job)
             self._auto_job = None
 
-    def _drain_health(self) -> None:
-        """Apply a finished check. UI thread only — see runner.py."""
-        try:
-            payload = self._health_queue.get_nowait()
-        except queue.Empty:
-            self.after(150, self._drain_health)
-            return
-
+    def _apply_health(self, payload, error) -> None:
+        """Show a finished check."""
         self._health_pending = False
-        health = payload.get("health") or {}
-        self._apply_disk(payload.get("disk") or {})
+        if self._health_again:
+            self._health_again = False
+            self.refresh(quiet=True)
+        if error is not None:
+            self.status.set(str(error))
+            return
+        health = payload["health"]
+        self._apply_disk(payload["disk"])
         self.checked_at.set(f"checked {time.strftime('%H:%M:%S')}")
         if not health:
-            # manage.sh unavailable or it failed outright. Fall back to the
-            # simpler status call rather than showing nothing.
-            self._apply_status_fallback()
+            self._apply_status_fallback(payload.get("status") or {})
             return
 
         verdict = health.get("verdict", "")
-        detail = health.get("detail", "")
+        detail = backend.HEALTH_ADVICE.get(verdict) or health.get("detail", "")
         self.url = health.get("url", "") if verdict in ("ok", "unhealthy") else ""
 
         headline = backend.HEALTH_HEADLINES.get(verdict, "")
@@ -1652,7 +1994,7 @@ class ManageTab(ttk.Frame):
                             "your dashboard.")
         elif verdict == "stopped":
             self.status.set("Your dashboard is stopped. It will stay stopped, "
-                            "including after a reboot, until you publish again.")
+                            "including after a reboot, until you press Start.")
         elif headline:
             self.status.set(f"{headline}\n{detail}")
         else:
@@ -1695,6 +2037,8 @@ class ManageTab(ttk.Frame):
             self.disk_summary.set("Storage information isn't available.")
             self.cleanup_btn.configure(state="disabled")
             return
+        if self._cleanup_busy:
+            return
 
         summary = disk.get("root_summary") or "unknown"
         reclaimable = disk.get("cache_reclaimable") or ""
@@ -1732,44 +2076,30 @@ class ManageTab(ttk.Frame):
                 "before.\n\nContinue?"):
             return
 
+        self._cleanup_busy = True
         self.cleanup_btn.configure(state="disabled")
         self.disk_summary.set("Freeing up space… this can take a few minutes.")
-        result_queue: queue.Queue[dict] = queue.Queue()
 
-        def work() -> None:
-            try:
-                result_queue.put({"ok": backend.cleanup()})
-            except backend.BackendError as exc:
-                result_queue.put({"error": exc.full_text()})
-            except Exception as exc:
-                result_queue.put({"error": str(exc)})
-
-        threading.Thread(target=work, daemon=True).start()
-
-        def drain() -> None:
-            try:
-                outcome = result_queue.get_nowait()
-            except queue.Empty:
-                self.after(200, drain)
-                return
+        def done(result, error) -> None:
+            self._cleanup_busy = False
             self.cleanup_btn.configure(state="normal")
-            if "error" in outcome:
-                messagebox.showerror("That didn't work", outcome["error"])
-            else:
-                freed = outcome["ok"].get("freed_gb", "")
-                summary = outcome["ok"].get("root_summary", "")
-                if freed and freed != "0":
-                    messagebox.showinfo(
-                        "Space freed",
-                        f"Reclaimed about {freed}GB.\n\nThe disk is now {summary}.")
-                else:
-                    messagebox.showinfo(
-                        "Nothing left to free",
-                        "There was nothing significant to clean up.\n\n"
-                        f"The disk is {summary}.")
             self.refresh()
+            if error is not None:
+                messagebox.showerror("That didn't work", error.full_text())
+                return
+            freed = result.get("freed_gb", "")
+            summary = result.get("root_summary", "")
+            if freed and freed != "0":
+                messagebox.showinfo(
+                    "Space freed",
+                    f"Reclaimed about {freed}GB.\n\nThe disk is now {summary}.")
+            else:
+                messagebox.showinfo(
+                    "Nothing left to free",
+                    "There was nothing significant to clean up.\n\n"
+                    f"The disk is {summary}.")
 
-        self.after(200, drain)
+        in_background(self, backend.cleanup, done)
 
     # domain.sh's reason enum -> what to tell the researcher. The app never
     # parses domain.sh's sentences; it renders the enum from this table.
@@ -1841,29 +2171,13 @@ class ManageTab(ttk.Frame):
         self._domain_busy = True
         self._update_domain_buttons()
         self.domain_result.set(start_text)
-        result_queue: queue.Queue[dict] = queue.Queue()
 
-        def work() -> None:
-            try:
-                result_queue.put({"ok": job()})
-            except backend.BackendError as exc:
-                result_queue.put({"error": exc.full_text()})
-            except Exception as exc:
-                result_queue.put({"error": str(exc)})
-
-        threading.Thread(target=work, daemon=True).start()
-
-        def drain() -> None:
-            try:
-                outcome = result_queue.get_nowait()
-            except queue.Empty:
-                self.after(200, drain)
-                return
+        def done(result, error) -> None:
             self._domain_busy = False
-            on_done(outcome)
+            on_done({"ok": result} if error is None else {"error": error.full_text()})
             self._update_domain_buttons()
 
-        self.after(200, drain)
+        in_background(self, job, done)
 
     def _check_domain(self) -> None:
         name = self.domain_var.get().strip()
@@ -1946,45 +2260,61 @@ class ManageTab(ttk.Frame):
 
     def _save_report(self) -> None:
         """Write the diagnostic report and show where it went."""
-        try:
-            path = backend.save_report()
-        except backend.BackendError as exc:
-            messagebox.showerror("That didn't work", exc.full_text())
-            return
-        if messagebox.askyesno(
-                "Report saved",
-                f"Saved to:\n{path}\n\nAttach this file to an email when asking "
-                "for help — it has your dashboard's status, recent output, and "
-                "how much space is left.\n\nOpen the folder now?"):
-            backend.open_folder(str(path.parent))
+        def done(path, error) -> None:
+            if error is not None:
+                messagebox.showerror("That didn't work", error.full_text())
+            elif messagebox.askyesno(
+                    "Report saved",
+                    f"Saved to:\n{path}\n\nAttach this file to an email when "
+                    "asking for help — it has your dashboard's status, recent "
+                    "output, and how much space is left.\n\nOpen the folder "
+                    "now?"):
+                backend.open_folder(str(path.parent))
+
+        self._with_button(self.report_btn, "Saving…", backend.save_report, done)
+
+    def _with_button(self, button, busy_text: str, work, done) -> None:
+        """Run something slow for a button, which says so until it's done."""
+        text = button.cget("text")
+        button.configure(state="disabled", text=busy_text)
+
+        def finish(result, error) -> None:
+            button.configure(state="normal", text=text)
+            done(result, error)
+
+        in_background(self, work, finish)
 
     def _save_logs(self) -> None:
         """Write the app's recent output to a file the researcher chooses."""
-        try:
-            out = backend.manage("logs")
-        except backend.BackendError as exc:
-            messagebox.showerror("That didn't work", exc.full_text())
-            return
-        path = filedialog.asksaveasfilename(
-            title="Save your app's output",
-            defaultextension=".txt",
-            initialfile=f"dashboard-log-{time.strftime('%Y%m%d-%H%M%S')}.txt")
-        if not path:
-            return
-        try:
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(out)
-        except OSError as exc:
-            messagebox.showerror("Could not save", str(exc))
-            return
-        messagebox.showinfo("Saved", f"Your app's output was saved to:\n{path}")
+        def done(out, error) -> None:
+            if error is not None:
+                messagebox.showerror("That didn't work", error.full_text())
+                return
+            path = filedialog.asksaveasfilename(
+                title="Save your app's output",
+                defaultextension=".txt",
+                initialfile=f"dashboard-log-{time.strftime('%Y%m%d-%H%M%S')}.txt")
+            if not path:
+                return
+            try:
+                with open(path, "w", encoding="utf-8") as fh:
+                    fh.write(out)
+            except OSError as exc:
+                messagebox.showerror("Could not save", str(exc))
+                return
+            messagebox.showinfo("Saved", f"Your app's output was saved to:\n{path}")
 
-    def _apply_status_fallback(self) -> None:
+        self._with_button(self.save_logs_btn, "Reading…",
+                          lambda: backend.manage("logs"), done)
+
+    def _apply_status_fallback(self, st: dict[str, str]) -> None:
         """The pre-health display, for when manage.sh health isn't usable."""
-        st = backend.container_status()
-        state, health = st.get("state", "absent"), st.get("health", "unknown")
+        state, health = st.get("state", "unknown"), st.get("health", "unknown")
         self.url = st.get("url", "")
-        if state == "absent":
+        if state in ("unknown", "docker-down"):
+            self.status.set("Couldn't check on your dashboard. "
+                            + backend.HEALTH_ADVICE["docker-down"])
+        elif state == "absent":
             self.status.set("Nothing is published yet. Use steps 1–3 to publish "
                             "your dashboard.")
         elif health == "responding":
@@ -1997,7 +2327,7 @@ class ManageTab(ttk.Frame):
         else:
             self.status.set(
                 f"The dashboard is stopped ({state}). It will stay stopped, "
-                "including after a reboot, until you publish again.")
+                "including after a reboot, until you press Start.")
         self.restart_label.set(
             "Start" if state in ("exited", "created", "paused") else "Restart")
         self.open_btn.configure(state="normal" if self.url else "disabled")
@@ -2006,10 +2336,13 @@ class ManageTab(ttk.Frame):
     def _apply_container_state(self, state: str) -> None:
         """Grey out what can't apply: nothing to restart or stop if there's
         no dashboard, and nothing to stop if it's already stopped."""
-        exists = state not in ("", "absent")
+        if self._action_busy:
+            return
+        exists = state not in ("", "absent", "unknown", "docker-down")
         self.restart_btn.configure(state="normal" if exists else "disabled")
         self.stop_btn.configure(
-            state="normal" if state == "running" else "disabled")
+            state="normal" if state in ("running", "restarting", "paused")
+            else "disabled")
 
     def _apply_plan(self) -> None:
         plan = self.shared.plan
@@ -2024,27 +2357,43 @@ class ManageTab(ttk.Frame):
     def _do(self, action: str) -> None:
         if action == "stop" and not messagebox.askyesno(
                 "Stop the dashboard?",
-                "Your dashboard will go offline and stay offline until you "
-                "publish again — including after a reboot. Continue?"):
+                "Your dashboard will go offline and stay offline, including "
+                "after a reboot, until you press Start here. Continue?"):
             return
-        try:
-            out = backend.manage(action)
-        except backend.BackendError as exc:
-            messagebox.showerror("That didn't work", exc.full_text())
-            return
-        messagebox.showinfo("Done", out.strip() or f"{action} complete.")
-        self.refresh()
+        starting = self.restart_label.get() == "Start"
+        self._action_busy = True
+        self.restart_btn.configure(state="disabled")
+        self.stop_btn.configure(state="disabled")
+        self.status.set("Stopping…" if action == "stop"
+                        else "Starting…" if starting else "Restarting…")
+
+        def done(_out, error) -> None:
+            self._action_busy = False
+            self.refresh()
+            self.on_changed()
+            if error is not None:
+                messagebox.showerror("That didn't work", error.full_text())
+            elif action == "stop":
+                messagebox.showinfo(
+                    "Stopped", "Your dashboard is offline. Press Start to bring "
+                               "it back.")
+            else:
+                messagebox.showinfo(
+                    "Started" if starting else "Restarted",
+                    "Give it a few seconds, then reload the page in your browser.")
+
+        in_background(self, lambda: backend.manage(action), done)
 
     def _show_logs(self) -> None:
-        try:
-            out = backend.manage("logs")
-        except backend.BackendError as exc:
-            out = exc.full_text()
-        self.logs.configure(state="normal")
-        self.logs.delete("1.0", "end")
-        self.logs.insert("1.0", out)
-        self.logs.see("end")
-        self.logs.configure(state="disabled")
+        def done(out, error) -> None:
+            self.logs.configure(state="normal")
+            self.logs.delete("1.0", "end")
+            self.logs.insert("1.0", out if error is None else error.full_text())
+            self.logs.see("end")
+            self.logs.configure(state="disabled")
+
+        self._with_button(self.logs_btn, "Reading…",
+                          lambda: backend.manage("logs"), done)
 
     def _redeploy(self) -> None:
         if self.shared.info is None:
@@ -2130,7 +2479,7 @@ class MainWindow(ttk.Frame):
         publish_scroll = ScrollableFrame(pages[2], fill_height=True, padding=0)
         publish_scroll.body.columnconfigure(0, weight=1)
         publish_scroll.body.rowconfigure(0, weight=1)
-        self.deploy_tab = DeployTab(publish_scroll.body, shared)
+        self.deploy_tab = DeployTab(publish_scroll.body, shared, self.app_tab)
         self.deploy_tab.grid(row=0, column=0, sticky="nsew")
         for page, tab in zip(pages, (self.app_tab, self.data_tab, publish_scroll)):
             tab.grid(row=1, column=0, sticky="nsew")
@@ -2147,6 +2496,7 @@ class MainWindow(ttk.Frame):
         self.manage_tab = ManageTab(manage_page.body, shared, self.deploy_tab)
         self.manage_tab.grid(row=0, column=0, sticky="nsew")
         self.deploy_tab.on_deployed = self._after_deploy
+        self.manage_tab.on_changed = self.refresh_live
 
         self.tab_names = ("1. Your app", "2. Your data", "3. Publish", "4. Manage")
         for page in (*pages, manage_page):
@@ -2154,55 +2504,144 @@ class MainWindow(ttk.Frame):
         self.notebook = nb
 
         shared.listeners.append(self._apply_plan)
-        self._live_queue: queue.Queue[progress.Live] = queue.Queue()
         self._live_pending = False
+        self._live_again = False
+        self._live_failures = 0
         shared.changed()
         self.refresh_live()
         self._schedule_live()
+        self._reopen()
 
-        self._restore_queue: queue.Queue[dict] = queue.Queue()
-        self._restore_from_running_dashboard()
+        # The project's files change while this window is open, so look again
+        # when the researcher comes back to it or moves between steps.
+        self._rechecked_at = time.monotonic()
+        nb.bind("<<NotebookTabChanged>>", lambda _e: self._recheck())
+        root.bind("<FocusIn>", lambda e: self._recheck() if e.widget is root else None,
+                  add="+")
 
-    def _restore_from_running_dashboard(self) -> None:
-        """Reopen tabs 1-3 on whatever is currently published, if anything.
+    RECHECK_SECONDS = 5
+
+    def _recheck(self) -> None:
+        if time.monotonic() - self._rechecked_at < self.RECHECK_SECONDS:
+            return
+        self._rechecked_at = time.monotonic()
+        self.app_tab.recheck()
+
+    def _reopen(self) -> None:
+        """Pick up where things stand: a publish under way, one that failed
+        with no window open to say so, or else whatever is live.
 
         Without this the window comes back blank after every restart, even
         while a dashboard of the researcher's is serving — so the application
         appears to have forgotten something the instance plainly still knows.
 
-        Two subprocess calls (``manage.sh status``, then a ``--dry-run`` of the
-        recorded folder), so it runs on a worker thread: at startup on a busy
-        instance those together take long enough to be visible as a frozen
-        window, which is the worst possible first impression.
-
-        Failures here are silent by design. This is a convenience restoring
-        state the researcher can always re-enter by hand, and an error dialog
-        on startup — for a project folder that has since been edited, say —
-        would be alarming out of proportion to what was lost.
+        The first two come from the record of what was asked for. The live
+        container can't answer for them: until a publish has succeeded, it
+        describes the one before.
         """
-        def work() -> None:
-            result: dict = {}
+        run = backend.last_run()
+        running = backend.is_live_run(run)
+        if running:
+            self.deploy_tab._attach(run)
+        in_background(self, lambda: self._gather(run, running), self._reopened)
+
+    @staticmethod
+    def _gather(run: backend.RunHandle | None, running: bool) -> dict:
+        """What to reopen on. Worker thread: this runs manage.sh and a dry-run,
+        which on a busy instance takes long enough to look like a hang.
+
+        A project that can't be read any more is left out rather than
+        reported. This only restores what can be re-entered by hand, and an
+        error dialog at startup would be alarming out of proportion to that.
+        """
+        found: dict = {}
+        want: dict | None = None
+        if running:
+            want = run.request
+        else:
+            dep = backend.Deployment()
             try:
                 dep = backend.deployment()
-                result["deployment"] = dep
-                if dep.can_restore:
-                    # Reopen on the main file that was published, falling
-                    # back to plain detection if that file has since been
-                    # renamed or removed.
-                    try:
-                        result["info"] = backend.inspect_project(
-                            dep.project_dir, entry_file=dep.entry_file,
-                            data_subdir=dep.data_subdir)
-                        result["entry_file"] = dep.entry_file
-                    except backend.BackendError:
-                        result["info"] = backend.inspect_project(
-                            dep.project_dir, data_subdir=dep.data_subdir)
-            except Exception:
+            except backend.BackendError:
                 pass
-            self._restore_queue.put(result)
+            if run is not None and not run.seen and run.exit_code() != 0:
+                try:
+                    ended = run.log_path.stat().st_mtime
+                except OSError:
+                    ended = run.started
+                # Unless something has been published since, from a terminal.
+                if _epoch(dep.deployed_at) <= ended:
+                    found["failed"] = run
+                    want = run.request
+            if want is None:
+                found["live"] = dep
+                if not dep.can_restore:
+                    return found
+                want = {"project_dir": dep.project_dir, "data_dir": dep.data_dir,
+                        "data_subdir": dep.data_subdir, "entry_file": dep.entry_file}
+                # Only needed if it was forced; tried second, below.
+                found["framework"] = dep.framework
+        found["want"] = want
 
-        threading.Thread(target=work, daemon=True).start()
-        self.after(200, self._drain_restore)
+        # As it was published; failing that, with the framework spelled out;
+        # failing that, detected afresh, in case the file has been renamed.
+        entry = want.get("entry_file", "")
+        framework = want.get("framework", "")
+        for attempt in ((entry, framework), (entry, found.get("framework", "")), ("", "")):
+            try:
+                found["info"] = backend.inspect_project(
+                    want.get("project_dir", ""), entry_file=attempt[0],
+                    framework=attempt[1], data_subdir=want.get("data_subdir", ""))
+                found["entry_file"], found["framework"] = attempt
+                break
+            except backend.BackendError:
+                continue
+        return found
+
+    def _reopened(self, found, error) -> None:
+        if error is not None:
+            return
+        failed = found.get("failed")
+        if failed is not None and self.deploy_tab.handle is None:
+            self.deploy_tab.show_last_failure(failed)
+        # Anything picked in the meantime wins.
+        if self.shared.chose or self.shared.project_dir:
+            return
+
+        dep = found.get("live")
+        info = found.get("info")
+        if info is None:
+            if dep is not None and dep.project_dir and not dep.project_dir_exists:
+                self.app_tab.show_missing(dep.project_dir)
+        else:
+            want = found["want"]
+            path = want["project_dir"]
+            if dep is not None:
+                # "Currently published", and explicit that the folder may have
+                # moved on since: the container records where it was built
+                # from, not a copy of what was in that folder at the time.
+                when = _friendly_time(dep.deployed_at)
+                message = (
+                    f"Currently published: the {info.framework} dashboard in {path}"
+                    + (f" on {when}" if when else "") + ".\n\n"
+                    "This is what your instance is serving now. If the code in "
+                    "that folder has changed since, publishing again in step 3 "
+                    "picks up those changes.")
+            elif failed is not None:
+                message = ("This is the project whose last publish didn't finish. "
+                           "Step 3 shows why.")
+            else:
+                message = "This is the project being published now."
+            self.app_tab.show_restored(
+                path, info, message, found["entry_file"],
+                want.get("data_subdir", ""), found["framework"])
+            # Order matters: the data tab's mapping line needs shared.info,
+            # which the app tab has just set.
+            self.data_tab.show_restored(want.get("data_dir", ""))
+            self.deploy_tab.restore_overrides(want.get("container_port", ""),
+                                              want.get("base_image", ""))
+        if failed is not None:
+            self.notebook.select(progress.PUBLISH)
 
     # -- the live bar and the step cues -----------------------------------
     LIVE_REFRESH_MS = 30_000
@@ -2211,6 +2650,12 @@ class MainWindow(ttk.Frame):
         """Push the shared plan into every cue the window owns."""
         plan = self.shared.plan
         live = self.shared.live
+        # A locked tab can't stay selected: move to the first open one. Before
+        # locking anything, or Tk picks a neighbour of its own choosing.
+        for index in plan.unlocked:
+            self.notebook.tab(index, state="normal")
+        if self.notebook.index(self.notebook.select()) not in plan.unlocked:
+            self.notebook.select(min(plan.unlocked))
         for index, name in enumerate(self.tab_names):
             if index in plan.steps:
                 symbol = plan.steps[index].symbol
@@ -2237,11 +2682,6 @@ class MainWindow(ttk.Frame):
         self.live_open.configure(
             state="normal" if live.url and live.health == "responding" else "disabled")
 
-        # A locked tab can't stay selected: fall back to the first open one.
-        current = self.notebook.index(self.notebook.select())
-        if current not in plan.unlocked:
-            self.notebook.select(min(plan.unlocked))
-
     def _open_live(self) -> None:
         if self.shared.live.url:
             backend.open_in_browser(self.shared.live.url)
@@ -2249,38 +2689,42 @@ class MainWindow(ttk.Frame):
     def _after_deploy(self) -> None:
         self.manage_tab.refresh()
         self.refresh_live()
+        # Publishing can add a requirements.txt or renv.lock to the project.
+        self.app_tab.recheck()
 
     def refresh_live(self) -> None:
         """Re-read what's serving, on a worker: manage.sh status probes the
         app over HTTP, which waits out a timeout when the app is wedged."""
         if self._live_pending:
+            self._live_again = True
             return
         self._live_pending = True
 
-        def work() -> None:
-            try:
-                dep = backend.deployment()
-                live = progress.Live(
-                    state=dep.state, health=dep.health,
-                    project_dir=dep.project_dir, data_dir=dep.data_dir,
-                    data_subdir=dep.data_subdir, entry_file=dep.entry_file,
-                    deployed_at=_friendly_time(dep.deployed_at), url=dep.url)
-            except Exception:
-                live = progress.Live(state="absent")
-            self._live_queue.put(live)
+        def read() -> progress.Live:
+            dep = backend.deployment()
+            return progress.Live(
+                state=dep.state, health=dep.health,
+                project_dir=dep.project_dir, data_dir=dep.data_dir,
+                data_subdir=dep.data_subdir, entry_file=dep.entry_file,
+                deployed_at=_friendly_time(dep.deployed_at), url=dep.url)
 
-        threading.Thread(target=work, daemon=True).start()
-        self.after(200, self._drain_live)
+        in_background(self, read, self._apply_live)
 
-    def _drain_live(self) -> None:
-        try:
-            live = self._live_queue.get_nowait()
-        except queue.Empty:
-            self.after(200, self._drain_live)
-            return
+    def _apply_live(self, live, error) -> None:
         self._live_pending = False
-        self.shared.live = live
+        if error is None:
+            self._live_failures = 0
+            self.shared.live = live
+        else:
+            # One missed reading on a busy server isn't news; keep the last.
+            # But never "nothing published", and not for long.
+            self._live_failures += 1
+            if self._live_failures >= 3 or not self.shared.live.exists:
+                self.shared.live = progress.Live(state="unknown")
         self.shared.changed()
+        if self._live_again:
+            self._live_again = False
+            self.refresh_live()
 
     def _schedule_live(self) -> None:
         # Unlike the Manage tab's own poll, this runs whichever tab is on
@@ -2289,30 +2733,3 @@ class MainWindow(ttk.Frame):
             self.refresh_live()
             self._schedule_live()
         self.after(self.LIVE_REFRESH_MS, tick)
-
-    def _drain_restore(self) -> None:
-        """Apply the restored state. UI thread only — see runner.py."""
-        try:
-            result = self._restore_queue.get_nowait()
-        except queue.Empty:
-            self.after(200, self._drain_restore)
-            return
-
-        dep = result.get("deployment")
-        info = result.get("info")
-        if dep is None:
-            return
-        if dep.project_dir and not dep.project_dir_exists:
-            self.app_tab.show_missing(dep.project_dir)
-            return
-        if info is None:
-            return
-
-        self.app_tab.show_restored(dep.project_dir, info,
-                                   _friendly_time(dep.deployed_at),
-                                   result.get("entry_file", ""),
-                                   dep.data_subdir)
-        # Order matters: the data tab's mapping line needs shared.info, which
-        # the app tab has just set.
-        if dep.data_dir:
-            self.data_tab.show_restored(dep.data_dir)

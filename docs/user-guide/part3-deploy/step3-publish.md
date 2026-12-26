@@ -129,7 +129,9 @@ setting made for one dashboard never carries over to the next.
 
 **Force framework**
 :   Overrides the automatic detection. Use it if tab 1 detected the wrong
-    framework. To pick which *file* is your app, use the main-file dropdown on
+    framework; your project is checked again with the one you choose. (If tab 1
+    didn't recognise your project at all, there's a box there for the same
+    thing.) To pick which *file* is your app, use the main-file dropdown on
     tab 1 instead.
 
 **App's internal port**
@@ -209,7 +211,8 @@ a log file the window merely displays. So you can:
 - Shut your laptop
 
 …and the build carries on. Reopen the application later and it reattaches to
-the running build and resumes showing you the log.
+the running build and resumes showing you the log. If it finished badly in the
+meantime, it opens on the reason.
 
 This is deliberate: a long build that died because a laptop lid closed would
 be unacceptable.

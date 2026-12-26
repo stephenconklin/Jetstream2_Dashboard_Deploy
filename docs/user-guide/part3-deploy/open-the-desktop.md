@@ -70,6 +70,10 @@ folder it's currently serving, and tab 1 says *Currently published*. It reads
 that from the running dashboard itself, so it's accurate even if you published
 from a terminal, or from a different browser, or last month.
 
+If a publish was running when you left, it opens on that instead. If one
+failed or was cut off while the application was closed, it opens on tab 3 with
+the end of the log, so you find out.
+
 ---
 
 ## Working in the web desktop

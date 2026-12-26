@@ -261,16 +261,24 @@ mistake](../part2-prepare/data-paths.md#the-empty-folder-mistake).
 
 ## Make it survive a reboot
 
-If your data is on a volume that isn't set to remount automatically, a panel
-appears here:
+A volume you attached in Exosphere comes back by itself after a reboot, and the
+panel under the list says so:
+
+> Exosphere reconnects this volume by itself after a reboot, for as long as
+> it's attached to this instance.
+
+**Nothing to do.** Skip to the note at the end of this section.
+
+If your volume was attached some other way (with the OpenStack command line,
+say, or mounted by hand), you'll see this instead:
 
 <figure class="shot shot--todo">
   <div class="shot__box">
     <span class="shot__label">Screenshot needed</span>
     <span class="shot__file">assets/screenshots/p3-tab2-persist.png</span>
   </div>
-  <figcaption>The reboot-persistence panel with its warning text and the
-  "Make this permanent" button.</figcaption>
+  <figcaption>The panel under the list of volumes, saying whether the volume
+  reconnects after a reboot.</figcaption>
 </figure>
 
 > This volume is mounted now, but will **NOT** reconnect by itself after the
@@ -280,8 +288,9 @@ appears here:
 **Click "Make this permanent".** It takes seconds and you only ever do it once
 per volume.
 
-You'll be shown the exact system change first, then asked for an administrator
-password through the system's own dialog:
+You'll be shown the exact system change first. You may then be asked for an
+administrator password, in the system's own dialog; on a Jetstream2 instance
+you normally aren't:
 
 ```
 UUID=8f3c...  /media/volume/salmon-data  ext4  defaults,nofail,x-systemd.device-timeout=10s  0  2
@@ -306,9 +315,6 @@ UUID=8f3c...  /media/volume/salmon-data  ext4  defaults,nofail,x-systemd.device-
 
     The full reasoning is in
     [Reboot persistence](../reference/deployment.md#reboot-persistence).
-
-If the panel says the volume is **already set to reconnect automatically**,
-there's nothing to do.
 
 !!! note "The only test that counts is a reboot"
 

@@ -60,7 +60,9 @@ class Step:
 class Live:
     """What's actually serving, from the container's own labels."""
 
-    state: str = "absent"          # absent | running | exited | …
+    # absent | running | restarting | exited | …, or "docker-down"/"unknown"
+    # when there was no telling.
+    state: str = "absent"
     health: str = "unknown"        # responding | not-responding | stopped
     project_dir: str = ""
     data_dir: str = ""
@@ -71,7 +73,11 @@ class Live:
 
     @property
     def exists(self) -> bool:
-        return self.state not in ("", "absent")
+        return self.known and self.state not in ("", "absent")
+
+    @property
+    def known(self) -> bool:
+        return self.state not in ("docker-down", "unknown")
 
 
 @dataclass
@@ -84,6 +90,9 @@ class Draft:
     data_dir: str = ""
     data_subdir: str = "data"
     data_dir_empty: bool = False
+    # The project is being looked at again right now, so what's known about
+    # it may be about to change.
+    checking: bool = False
 
 
 @dataclass
@@ -107,6 +116,8 @@ def _same_path(a: str, b: str) -> bool:
 
 def _app_step(d: Draft) -> Step:
     info = d.info
+    if d.checking and info is None:
+        return Step(TODO, "Looking at your project…")
     if not d.project_dir or info is None:
         return Step(TODO, "Choose the folder your dashboard is in.")
     if info.needs_entry_choice:
@@ -205,10 +216,17 @@ def _relation(d: Draft, live: Live) -> tuple[str, str, str, bool]:
 
 
 def _live_line(live: Live) -> tuple[str, str]:
+    if live.state == "docker-down":
+        return ATTENTION, ("Can't tell what's live: Docker, which runs your "
+                           "dashboard, isn't answering.")
+    if not live.known:
+        return ATTENTION, "Can't tell what's live right now — see 4. Manage."
     if not live.exists:
         return TODO, "Nothing published yet."
     name = os.path.basename(live.project_dir.rstrip("/")) if live.project_dir else "Your dashboard"
     when = f" · published {live.deployed_at}" if live.deployed_at else ""
+    if live.state == "restarting":
+        return ATTENTION, f"{name} keeps stopping with an error — see 4. Manage."
     if live.health == "responding":
         return DONE, f"LIVE — {name}{when}"
     if live.state == "running":
@@ -237,6 +255,11 @@ def assess(draft: Draft, live: Live, build: str = "") -> Plan:
     if blockers:
         first = 1 if blockers[0] is app else 2
         plan.publish_reason = f"Finish step {first} first: {blockers[0].message}"
+    elif draft.checking:
+        plan.publish_reason = "Checking your project…"
+    elif live.state == "docker-down":
+        plan.publish_reason = ("Docker, which builds and runs dashboards, isn't "
+                               "answering — see 4. Manage.")
     if build == "building":
         publish = Step(WORKING, "Publishing… " + (
             "Your current dashboard stays up until the new one is ready."
@@ -250,6 +273,8 @@ def assess(draft: Draft, live: Live, build: str = "") -> Plan:
                                "the end of the progress log below.")
     elif blockers:
         publish = Step(TODO, f"Finish step {first} first.")
+    elif plan.publish_reason:
+        publish = Step(TODO, plan.publish_reason)
     elif build == "done" and kind == "same" and live.health == "responding":
         publish = Step(DONE, "Published. Open it and check it looks the way you "
                              "expect.")
@@ -260,7 +285,8 @@ def assess(draft: Draft, live: Live, build: str = "") -> Plan:
         publish = Step(TODO, f"Ready — press “{label.rstrip('…')}” below when "
                              "you are.")
 
-    plan.publish_ready = build != "building" and not blockers
+    plan.publish_ready = (build != "building" and not blockers
+                          and not draft.checking and live.state != "docker-down")
     plan.steps = {APP: app, DATA: data, PUBLISH: publish}
 
     plan.unlocked = {APP, MANAGE}
@@ -270,4 +296,7 @@ def assess(draft: Draft, live: Live, build: str = "") -> Plan:
         plan.unlocked = {PUBLISH, MANAGE}
     elif app.level != TODO:
         plan.unlocked |= {DATA, PUBLISH}
+    elif build == "failed":
+        # Its log is on that tab, whatever has happened to the project since.
+        plan.unlocked |= {PUBLISH}
     return plan

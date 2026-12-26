@@ -70,6 +70,18 @@ fstab_state() {
   fi
 }
 
+# Whether Exosphere mounted this volume, in which case it does so again at every
+# boot and needs no fstab line. Its automount-volume@<device> service stays
+# active for a volume it mounted, so that's what is asked, not merely whether
+# Exosphere's files are installed: a volume attached another way isn't covered.
+exosphere_remounts() {
+  local mountpoint="$1" source
+  command -v systemctl >/dev/null 2>&1 || return 1
+  source="$(findmnt -nro SOURCE --mountpoint "$mountpoint" 2>/dev/null | head -n 1)" || return 1
+  [[ "$source" == /dev/* ]] || return 1
+  systemctl is-active --quiet "automount-volume@${source#/dev/}.service" 2>/dev/null
+}
+
 # --check runs unprivileged so the GUI can report the current state without
 # provoking a password prompt for a question. A stale line reads as "not
 # persisted", since pressing the button is what puts it right.
@@ -79,7 +91,8 @@ if [[ "${1:-}" == "--check" ]]; then
   case "$state" in
     persisted)   echo "status=persisted" ;;
     elsewhere*)  echo "status=elsewhere"; echo "where=${state#elsewhere }" ;;
-    *)           echo "status=not-persisted" ;;
+    *)           if exosphere_remounts "$3"; then echo "status=exosphere"
+                 else echo "status=not-persisted"; fi ;;
   esac
   exit 0
 fi
