@@ -56,6 +56,8 @@ source "$SCRIPT_DIR/lib/disk.sh"
 # For check_domain(), the read-only "does this name point here?" test the
 # desktop app also runs before asking for HTTPS.
 source "$SCRIPT_DIR/lib/domain.sh"
+# For host_apt(), which waits for Ubuntu's own updates instead of failing.
+source "$SCRIPT_DIR/lib/host_apt.sh"
 
 MODE="full"
 ASSUME_YES=0
@@ -158,12 +160,21 @@ APP_HOST_PORT="8080"
 CLIENT_MAX_BODY_SIZE="100m"
 RATE_LIMIT="30r/s"
 RATE_BURST="200"
-CONN_LIMIT="32"
+CONN_LIMIT="128"
 PROXY_TIMEOUT="3600s"
 SWAP_SIZE="2G"
 ENABLE_AUTOHEAL="yes"
 ENABLE_UFW="no"
 PROTECT_VNC="yes"
+
+# What build_and_run.sh accepts from its caller, passed on when this script
+# deploys a project. A value given on this command line wins over deploy.env,
+# whose example ships DATA_DIR="" and would otherwise blank it.
+DEPLOY_VARS=(DATA_DIR DATA_SUBDIR BUNDLE_DATA ENTRY_FILE FRAMEWORK BASE_IMAGE CONTAINER_PORT)
+CALLER_ENV=()
+for v in "${DEPLOY_VARS[@]}"; do
+  [[ -n "${!v:-}" ]] && CALLER_ENV+=("$v=${!v}")
+done
 
 ENV_FILE="$SCRIPT_DIR/deploy.env"
 if [[ -f "$ENV_FILE" ]]; then
@@ -176,11 +187,84 @@ else
   ok "no deploy.env — using built-in defaults (copy deploy.env.example to change them)"
 fi
 
+for v in "${CALLER_ENV[@]+"${CALLER_ENV[@]}"}"; do
+  export "${v?}"
+done
+DEPLOY_ENV=()
+for v in "${DEPLOY_VARS[@]}"; do
+  [[ -n "${!v:-}" ]] && DEPLOY_ENV+=("$v=${!v}")
+done
+
 # Names are case-insensitive, and certbot and nginx both want them lower-case.
 SERVER_NAME="$(printf '%s' "$SERVER_NAME" | tr '[:upper:]' '[:lower:]')"
 
 [[ "$APP_HOST_PORT" =~ ^[0-9]+$ ]] || die "APP_HOST_PORT must be a port number, got '$APP_HOST_PORT'"
 [[ "$APP_HOST_PORT" != "80" ]] || die "APP_HOST_PORT cannot be 80 — nginx needs that port."
+
+# Check the project now, not at the deploy step: by then the running dashboard
+# may already have been removed to free port 80, and a mistyped path would
+# leave nothing to replace it with. The dry run is read-only.
+if [[ "$MODE" == "full" && -n "$PROJECT_DIR" ]]; then
+  [[ -d "$PROJECT_DIR" ]] || die "Not a directory: $PROJECT_DIR
+       Nothing has been changed."
+  PROJECT_DIR="$(cd "$PROJECT_DIR" && pwd)"
+  if ! project_check="$(sudo -u "$REAL_USER" -H env "${DEPLOY_ENV[@]+"${DEPLOY_ENV[@]}"}" \
+        "$SCRIPT_DIR/build_and_run.sh" --dry-run --porcelain "$PROJECT_DIR" 2>&1)"; then
+    die "This project can't be published yet. Nothing has been changed.
+
+$project_check"
+  fi
+  project_fact() { sed -n "s/^$1=//p" <<<"$project_check" | head -1; }
+  if [[ "$(project_fact entry_state)" == "ambiguous" ]]; then
+    die "More than one file could be the dashboard: $(project_fact entry_candidates)
+       Say which, and run this again. Nothing has been changed.
+         sudo ENTRY_FILE=<file> $0 $PROJECT_DIR"
+  fi
+  if [[ "$(project_fact deps_state)" == "missing" ]]; then
+    die "This project needs a requirements.txt listing its Python packages.
+       Nothing has been changed."
+  fi
+  if [[ "$(project_fact has_data_dir)" == "1" && -z "${DATA_DIR:-}" \
+        && "${BUNDLE_DATA:-0}" != "1" && ! -t 0 ]]; then
+    die "This project has a data folder, and there's no terminal to ask where the
+       data should come from. Set DATA_DIR=/path/to/data to use a volume, or
+       BUNDLE_DATA=1 to publish the folder with the app. Nothing has been changed."
+  fi
+  ok "project looks publishable: $PROJECT_DIR"
+fi
+
+# A changed APP_HOST_PORT points nginx at the new port at once, but a running
+# container keeps the port it was started with, so it goes offline until it's
+# published again. Not something to do without saying so — least of all from
+# the desktop app's domain-name buttons, which pass --yes but mean only that.
+OLD_APP_PORT="$(_proxy_env_get APP_HOST_PORT)"
+if [[ "$MODE" == "full" && -n "$OLD_APP_PORT" && "$OLD_APP_PORT" != "$APP_HOST_PORT" \
+      && -z "$PROJECT_DIR" ]] && command -v docker >/dev/null 2>&1; then
+  stranded="$(containers_publishing_host_port "$OLD_APP_PORT" | tr '\n' ' ')"
+  if [[ -n "${stranded% }" ]]; then
+    # shellcheck disable=SC2086
+    stranded_names="$(container_names_for_ids $stranded)"
+    port_msg="APP_HOST_PORT changed from $OLD_APP_PORT to $APP_HOST_PORT, but $stranded_names is still
+       running on $OLD_APP_PORT and would go offline until it is published again."
+    if [[ -n "$SET_DOMAIN" || "$CLEAR_DOMAIN" -eq 1 ]]; then
+      die "$port_msg
+       Set it back in deploy/deploy.env, or apply the new port first with
+         sudo $0 /path/to/your/project
+       Nothing has been changed."
+    elif [[ "$ASSUME_YES" -eq 1 ]]; then
+      warn "$port_msg"
+    elif [[ -t 0 ]]; then
+      warn "$port_msg"
+      read -rp "    Continue anyway? [y/N] " reply
+      [[ "$reply" =~ ^[Yy]$ ]] || die "Stopped at your request. Nothing has been changed."
+    else
+      die "$port_msg
+       Pass the project, so this publishes it again on the new port:
+         sudo $0 /path/to/your/project
+       Nothing has been changed."
+    fi
+  fi
+fi
 
 # Let's Encrypt cannot issue for a bare IP. Work that out now rather than
 # letting certbot fail two thirds of the way through an otherwise fine run.
@@ -204,6 +288,72 @@ NGINX_SITE="/etc/nginx/sites-available/dashboard"
 NGINX_TLS_SNIPPET="/etc/nginx/snippets/dashboard-tls.conf"
 MAINTENANCE_ROOT="/var/www/dashboard-deploy"
 CERTBOT_RELOAD_HOOK="/etc/letsencrypt/renewal-hooks/deploy/dashboard-deploy-reload"
+
+# ---------------------------------------------------------------------------
+# Undoing a run that stops partway
+#
+# From the proxy state file until port 80 is handed over, this script has
+# changed files but taken nothing down, and says so when it stops there. For
+# that to be true the files have to go back too: a proxy.env left behind sends
+# the next publish to loopback with no nginx in front of it, and a site nginx
+# rejects goes unnoticed until the next reboot, when nginx won't start.
+# ---------------------------------------------------------------------------
+ROLLBACK_FILES=("$PROXY_STATE_FILE" "$NGINX_SITE" "$NGINX_TLS_SNIPPET"
+                /etc/nginx/sites-enabled/dashboard /etc/nginx/sites-enabled/default)
+ROLLBACK_DIR=""
+ROLLBACK_ARMED=0
+NGINX_WAS_INSTALLED=1
+
+arm_rollback() {
+  local f
+  ROLLBACK_DIR="$(mktemp -d)"
+  for f in "${ROLLBACK_FILES[@]}"; do
+    if [[ -e "$f" || -L "$f" ]]; then cp -a --parents "$f" "$ROLLBACK_DIR"; fi
+  done
+  command -v nginx >/dev/null 2>&1 || NGINX_WAS_INSTALLED=0
+  ROLLBACK_ARMED=1
+}
+
+# policy-rc.d stops package installs from starting services; it's here only
+# while nginx installs. Left behind it applies to every later install on the
+# host, so it carries a marker, and a copy from an interrupted run (including
+# one written before the marker existed) is recognised and removed.
+POLICY_RC="/usr/sbin/policy-rc.d"
+POLICY_RC_TEXT=$'#!/bin/sh\n# Temporary, from Jetstream2_Dashboard_Deploy/deploy/bootstrap.sh\nexit 101'
+remove_our_policy_rc() {
+  [[ -f "$POLICY_RC" ]] || return 0
+  case "$(cat "$POLICY_RC")" in
+    "$POLICY_RC_TEXT"|$'#!/bin/sh\nexit 101') rm -f "$POLICY_RC" ;;
+  esac
+}
+
+on_exit() {
+  local rc=$? f
+  trap - EXIT
+  set +e
+  if [[ "$ROLLBACK_ARMED" -eq 1 ]]; then
+    remove_our_policy_rc
+    if [[ "$rc" -ne 0 ]]; then
+      for f in "${ROLLBACK_FILES[@]}"; do
+        rm -f "$f"
+        if [[ -e "$ROLLBACK_DIR$f" || -L "$ROLLBACK_DIR$f" ]]; then
+          cp -a "$ROLLBACK_DIR$f" "$f"
+        fi
+      done
+      # A new nginx would otherwise start at the next boot and compete with
+      # the dashboard for port 80.
+      if [[ "$NGINX_WAS_INSTALLED" -eq 0 ]] && command -v nginx >/dev/null 2>&1; then
+        systemctl disable nginx >/dev/null 2>&1
+      fi
+      echo "    The proxy and nginx settings are back as they were before this run." >&2
+    fi
+  fi
+  [[ -n "$ROLLBACK_DIR" ]] && rm -rf "$ROLLBACK_DIR"
+  exit "$rc"
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Whether a certificate for SERVER_NAME is on disk, i.e. whether the site
 # should be rendered for HTTPS. The decision is the certificate's existence,
@@ -334,8 +484,8 @@ ensure_certbot() {
   else
     # A fresh package index: on an instance provisioned long ago the cached
     # one can name package versions the mirror no longer has.
-    apt-get update -qq || true
-    apt-get install -y -qq --no-install-recommends certbot python3-certbot-nginx >/dev/null \
+    host_apt update -qq || true
+    host_apt install -y -qq --no-install-recommends certbot python3-certbot-nginx \
       || return 1
     ok "certbot installed (used only if a domain name is set)"
   fi
@@ -522,9 +672,11 @@ fi
 # Host packages
 # ---------------------------------------------------------------------------
 step "Base packages"
-apt-get update -qq
+APT_FAILED="Installing packages failed (apt's reason is above). Fix that and re-run."
+host_apt_use_https_if_needed
+host_apt update -qq || die "$APT_FAILED"
 # iproute2 provides `ss`, used above and by the port-conflict check below.
-apt-get install -y -qq ca-certificates curl git gnupg lsb-release iproute2 >/dev/null
+host_apt install -y -qq ca-certificates curl git gnupg lsb-release iproute2 || die "$APT_FAILED"
 ok "base packages present"
 
 step "Docker Engine"
@@ -539,8 +691,8 @@ else
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
 https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
     > /etc/apt/sources.list.d/docker.list
-  apt-get update -qq
-  apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin >/dev/null
+  host_apt update -qq || die "$APT_FAILED"
+  host_apt install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin || die "$APT_FAILED"
   ok "Docker installed"
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
@@ -573,7 +725,7 @@ else
   elif dpkg -s docker.io >/dev/null 2>&1; then
     buildx_pkg="docker-buildx"
   fi
-  if [[ -n "$buildx_pkg" ]] && apt-get install -y -qq "$buildx_pkg" >/dev/null \
+  if [[ -n "$buildx_pkg" ]] && host_apt install -y -qq "$buildx_pkg" \
      && docker buildx version >/dev/null 2>&1; then
     ok "installed $buildx_pkg (buildx $(docker buildx version | awk '{print $2}'))"
   else
@@ -592,14 +744,29 @@ if [[ "$SWAP_SIZE" == "0" ]]; then
 elif swapon --show 2>/dev/null | grep -q '/swapfile'; then
   skip "/swapfile active"
 else
+  # Never fill the disk to make swap: a full root disk breaks Docker, the logs
+  # and a dashboard that was running fine. 2 GB stays free after it.
+  swap_mb="$(numfmt --from=iec "${SWAP_SIZE^^}" 2>/dev/null || echo 0)"
+  swap_mb=$((swap_mb / 1048576))
+  # An inactive /swapfile is a leftover of a run that failed here.
+  rm -f /swapfile
+  free_mb="$(df -Pm / | awk 'NR==2{print $4}')"
+  if [[ "$swap_mb" -lt 1 ]]; then
+    warn "SWAP_SIZE='$SWAP_SIZE' isn't a size like 2G or 512M — no swap created"
+  elif [[ "$free_mb" -lt $((swap_mb + 2048)) ]]; then
+    warn "only ${free_mb}MB free on / — too little to add ${SWAP_SIZE} of swap safely.
+         Free some space and re-run, or a big R build may run out of memory."
   # fallocate fails on some filesystems; dd always works, just slowly.
-  fallocate -l "$SWAP_SIZE" /swapfile 2>/dev/null || \
-    dd if=/dev/zero of=/swapfile bs=1M count=2048 status=none
-  chmod 600 /swapfile
-  mkswap /swapfile >/dev/null
-  swapon /swapfile
-  grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
-  ok "swap enabled and recorded in /etc/fstab"
+  elif { fallocate -l "${swap_mb}M" /swapfile 2>/dev/null \
+           || dd if=/dev/zero of=/swapfile bs=1M count="$swap_mb" status=none; } \
+       && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile; then
+    grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+    ok "swap enabled and recorded in /etc/fstab"
+  else
+    rm -f /swapfile
+    warn "couldn't create the swapfile (reason above). Not fatal, but a big R build
+         may run out of memory."
+  fi
 fi
 
 # ---------------------------------------------------------------------------
@@ -637,11 +804,11 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Proxy state file — written BEFORE nginx, so that if anything below fails,
-# a subsequent build_and_run.sh still binds loopback rather than racing nginx
-# for port 80.
+# Proxy state file. From here until the cutover, stopping for any reason puts
+# this file and nginx's site back as they were — see on_exit() above.
 # ---------------------------------------------------------------------------
 step "Proxy state file"
+arm_rollback
 install -d -m 0755 "$(dirname "$PROXY_STATE_FILE")"
 cat > "$PROXY_STATE_FILE" <<EOF
 # Written by deploy/bootstrap.sh — do not edit by hand; re-run bootstrap.
@@ -676,18 +843,16 @@ ok "$PROXY_STATE_FILE (app -> 127.0.0.1:$APP_HOST_PORT)"
 # not to start services, and is removed again immediately afterwards.
 # ---------------------------------------------------------------------------
 step "nginx reverse proxy"
+remove_our_policy_rc
 if command -v nginx >/dev/null 2>&1; then
   skip "nginx installed"
 else
-  POLICY_RC="/usr/sbin/policy-rc.d"
-  POLICY_RC_EXISTED=0
-  [[ -e "$POLICY_RC" ]] && POLICY_RC_EXISTED=1
-  if [[ "$POLICY_RC_EXISTED" -eq 0 ]]; then
-    printf '#!/bin/sh\nexit 101\n' > "$POLICY_RC"
+  if [[ ! -e "$POLICY_RC" ]]; then
+    printf '%s\n' "$POLICY_RC_TEXT" > "$POLICY_RC"
     chmod 0755 "$POLICY_RC"
   fi
-  apt-get install -y -qq nginx >/dev/null
-  [[ "$POLICY_RC_EXISTED" -eq 0 ]] && rm -f "$POLICY_RC"
+  host_apt install -y -qq nginx || die "$APT_FAILED Nothing has been taken offline."
+  remove_our_policy_rc
   ok "nginx installed (not started yet — port 80 is still the dashboard's)"
 fi
 
@@ -704,7 +869,8 @@ ensure_certbot || warn "couldn't install certbot — everything else is unaffect
 
 install -d -m 0755 "$MAINTENANCE_ROOT/_deploy"
 install -m 0644 "$SCRIPT_DIR/nginx/unavailable.html" "$MAINTENANCE_ROOT/_deploy/unavailable.html"
-ok "maintenance page at $MAINTENANCE_ROOT/_deploy/unavailable.html"
+install -m 0644 "$SCRIPT_DIR/nginx/busy.html" "$MAINTENANCE_ROOT/_deploy/busy.html"
+ok "maintenance pages in $MAINTENANCE_ROOT/_deploy/"
 
 # HTTPS only once a certificate exists; otherwise today's HTTP site exactly.
 if tls_cert_ready; then
@@ -766,6 +932,9 @@ if [[ -n "$PORT80_CONTAINERS" ]]; then
        or confirm non-interactively:
          sudo $0 --yes"
   fi
+  # Past here the dashboard is going behind nginx, so there's no way back to
+  # restore: keep the new settings whatever happens next.
+  ROLLBACK_ARMED=0
   # shellcheck disable=SC2086
   docker rm -f $PORT80_CONTAINERS >/dev/null
   ok "removed $PORT80_NAMES — the dashboard is offline from here until it re-publishes"
@@ -777,6 +946,7 @@ elif ss -tlnp 2>/dev/null | grep -q ':80 ' && ! ss -tlnp 2>/dev/null | grep ':80
 else
   ok "port 80 free"
 fi
+ROLLBACK_ARMED=0
 
 systemctl enable nginx >/dev/null 2>&1 || true
 systemctl restart nginx
@@ -874,7 +1044,7 @@ step "Firewall"
 # stays opt-in because a mistake in it locks you out of a remote instance;
 # the known exposure is closed by the step below either way.
 if [[ "$ENABLE_UFW" == "yes" ]]; then
-  apt-get install -y -qq ufw >/dev/null
+  host_apt install -y -qq ufw || die "$APT_FAILED"
   ufw allow OpenSSH >/dev/null
   ufw allow 'Nginx Full' >/dev/null
   if ufw status | grep -q "Status: active"; then
@@ -938,8 +1108,6 @@ fi
 DEPLOYED=0
 if [[ -n "$PROJECT_DIR" ]]; then
   step "Deploying $PROJECT_DIR"
-  [[ -d "$PROJECT_DIR" ]] || die "Not a directory: $PROJECT_DIR"
-
   # As the real user where possible, so a generated renv.lock or
   # requirements.txt lands in their project owned by them rather than by root.
   # Right after a fresh install their docker group membership isn't active in
@@ -949,12 +1117,12 @@ if [[ -n "$PROJECT_DIR" ]]; then
   # fails with "you are not allowed to set the following environment
   # variables" on a stock Ubuntu instance.
   if [[ "$DOCKER_GROUP_PENDING" -eq 0 ]] && sudo -u "$REAL_USER" docker info >/dev/null 2>&1; then
-    sudo -u "$REAL_USER" -H env DATA_DIR="${DATA_DIR:-}" \
+    sudo -u "$REAL_USER" -H env "${DEPLOY_ENV[@]+"${DEPLOY_ENV[@]}"}" \
       "$SCRIPT_DIR/build_and_run.sh" "$PROJECT_DIR" || die "The deploy failed — see above."
   else
     warn "'$REAL_USER' cannot reach Docker yet (group membership applies at next login);"
     warn "running the deploy as root and restoring ownership afterwards."
-    DATA_DIR="${DATA_DIR:-}" "$SCRIPT_DIR/build_and_run.sh" "$PROJECT_DIR" || \
+    env "${DEPLOY_ENV[@]+"${DEPLOY_ENV[@]}"}" "$SCRIPT_DIR/build_and_run.sh" "$PROJECT_DIR" || \
       die "The deploy failed — see above."
     chown -R "$REAL_USER":"$REAL_USER" "$PROJECT_DIR" 2>/dev/null || true
   fi
@@ -997,6 +1165,14 @@ if [[ "$DEPLOYED" -eq 0 ]] \
   cat <<EOF
     A dashboard is already published and still serving. To publish a new
     version, use "Deploy My Dashboard" on the desktop, or as $REAL_USER:
+
+      ./deploy/build_and_run.sh /path/to/your/project
+
+EOF
+elif [[ "$DEPLOYED" -eq 0 && -n "${stranded_names:-}" ]]; then
+  cat <<EOF
+    OFFLINE: $stranded_names is still running on the old port, $OLD_APP_PORT, so
+    visitors see the maintenance page. Publish it again to bring it back:
 
       ./deploy/build_and_run.sh /path/to/your/project
 

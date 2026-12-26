@@ -22,6 +22,11 @@
 # VNC displays :0 to :10. IPv6 gets the same treatment with only ::1 allowed,
 # since Docker's networks are IPv4 here.
 
+#
+# The allowed sources are ACCEPTed, not RETURNed to INPUT: with ufw on, INPUT
+# goes on to drop everything it has no rule for, Guacamole included, and the
+# web desktop stops connecting.
+
 set -euo pipefail
 
 CHAIN="DASHBOARD-VNC"
@@ -36,9 +41,9 @@ apply_family() {
   command -v "$ipt" >/dev/null 2>&1 || return 0
   "$ipt" -w -N "$CHAIN" 2>/dev/null || true
   "$ipt" -w -F "$CHAIN"
-  "$ipt" -w -A "$CHAIN" -s "$loopback" -j RETURN
+  "$ipt" -w -A "$CHAIN" -s "$loopback" -j ACCEPT
   for net in $nets; do
-    "$ipt" -w -A "$CHAIN" -s "$net" -j RETURN
+    "$ipt" -w -A "$CHAIN" -s "$net" -j ACCEPT
   done
   "$ipt" -w -A "$CHAIN" -j DROP
   "$ipt" -w -C INPUT -p tcp --dport "$PORTS" -j "$CHAIN" 2>/dev/null \
