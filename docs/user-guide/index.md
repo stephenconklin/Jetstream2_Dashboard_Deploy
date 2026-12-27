@@ -74,8 +74,8 @@ frameworks and access to a Jetstream2 allocation.
 begin there.
 
 **You may want something else, if** you need several dashboards reachable at
-once, or user logins and passwords on your dashboard. This tooling runs
-**one dashboard per server** and publishes it to the open internet. See
+once, or a separate login for each person. This tooling runs **one dashboard
+per server**, open to anyone with the link or to anyone with one shared password. See
 [Questions people ask](help/faq.md).
 
 ---
@@ -99,7 +99,8 @@ The result:
 
 !!! warning "It is public by default"
 
-    Anyone with the address can open your dashboard. There is no login screen.
+    Anyone with the address can open your dashboard, unless you
+    [set a password](part3-deploy/step4-manage.md#password).
     Don't publish anything you wouldn't put on a public web page — see
     [Questions people ask](help/faq.md#is-my-dashboard-private).
 

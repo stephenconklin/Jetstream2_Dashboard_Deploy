@@ -1625,9 +1625,7 @@ class DeployTab(ttk.Frame):
         # Said before the button is pressed, not after: someone may have
         # unpublished data in there.
         self.who_sees = WrapLabel(
-            self, style="Muted.TLabel", wraplength=620, justify="left",
-            text="Once it's published, anyone with the link can open it. There is "
-                 "no password.")
+            self, style="Muted.TLabel", wraplength=620, justify="left")
 
         self.output = Fold(self, "Show the full output", grows=True,
                            on_open=lambda: self.log.see("end"))
@@ -1811,6 +1809,11 @@ class DeployTab(ttk.Frame):
         show(self.failed, self.view == "failed", 0)
         show(self.advanced, self.view != "building" and self.shared.info is not None,
              1, pady=(PAD, 0))
+        self.who_sees.configure(
+            text="Once it's published, anyone with the link and the password can open it."
+            if self.shared.live.password else
+            "Once it's published, anyone with the link can open it. You can set a "
+            "password under 4. Manage.")
         show(self.who_sees, self.view in ("form", "failed")
              and self.shared.info is not None, 2, pady=(PAD, 0))
         show(self.actions, self.view != "building", 3, pady=(PAD, 0))
@@ -2181,10 +2184,42 @@ class ManageTab(ttk.Frame):
         # _apply_web_address shows the name actually in use instead.
         self.domain_var.set(backend.last_domain())
 
+        # One shared password, asked for by nginx (password.sh). Shown as it's
+        # typed: it's for sending to other people, so it has to be readable.
+        self.password_fold = Fold(self, "Password")
+        self.password_fold.grid(row=6, column=0, sticky="ew")
+        password_box = self.password_fold.body
+        password_box.columnconfigure(0, weight=0)
+        password_box.columnconfigure(1, weight=1)
+        self.password_summary = tk.StringVar(value="Checking…")
+        WrapLabel(password_box, textvariable=self.password_summary, wraplength=560,
+                  justify="left").grid(row=0, column=0, columnspan=3, sticky="ew")
+        self.password_label = tk.StringVar(value="Password:")
+        ttk.Label(password_box, textvariable=self.password_label).grid(
+            row=1, column=0, sticky="w", pady=(PAD, 0))
+        self.password_var = tk.StringVar()
+        password_entry = ttk.Entry(password_box, textvariable=self.password_var, width=32)
+        password_entry.grid(row=1, column=1, sticky="ew", padx=PAD, pady=(PAD, 0))
+        password_entry.bind("<Return>", lambda _e: self._set_password())
+        buttons = ttk.Frame(password_box)
+        buttons.grid(row=1, column=2, pady=(PAD, 0))
+        self.set_password_btn = ttk.Button(buttons, text="Turn on", state="disabled",
+                                           command=self._set_password)
+        self.set_password_btn.grid(row=0, column=0)
+        self.clear_password_btn = ttk.Button(buttons, text="Turn off", state="disabled",
+                                             command=self._clear_password)
+        self.clear_password_btn.grid(row=0, column=1, padx=(PAD, 0))
+        self.password_result = tk.StringVar(value="")
+        WrapLabel(password_box, textvariable=self.password_result, wraplength=560,
+                  justify="left", style="Muted.TLabel").grid(
+            row=2, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        self._password_on: bool | None = None      # None until it's been read
+        self._password_busy = False
+
         # Storage: the free space is in the title, so it's seen without
         # opening this, and the button that helps is beside the number.
         self.disk_fold = Fold(self, "Storage")
-        self.disk_fold.grid(row=6, column=0, sticky="ew")
+        self.disk_fold.grid(row=7, column=0, sticky="ew")
         disk_box = self.disk_fold.body
         self.disk_summary = tk.StringVar(value="Checking…")
         WrapLabel(disk_box, textvariable=self.disk_summary, wraplength=560,
@@ -2196,7 +2231,7 @@ class ManageTab(ttk.Frame):
         # The detail behind the headline, for reading out when asking for
         # help. It's in the report too.
         detail_fold = Fold(self, "Technical details")
-        detail_fold.grid(row=7, column=0, sticky="ew")
+        detail_fold.grid(row=8, column=0, sticky="ew")
         detail_box = ttk.Frame(detail_fold.body)
         detail_box.grid(row=0, column=0, sticky="w")
         self._detail_vars: dict[str, tk.StringVar] = {}
@@ -2366,6 +2401,7 @@ class ManageTab(ttk.Frame):
             var.set(values.get(key) or "—")
 
         self._apply_web_address(health.get("url", "") or self.url)
+        self._apply_password(health.get("password", ""), health.get("url", ""))
         self.restart_label.set(button)
         self._apply_container_state(health.get("state", ""))
 
@@ -2655,6 +2691,84 @@ class ManageTab(ttk.Frame):
 
         self._run_domain_job("Switching back to the IP address…",
                              backend.clear_domain, done)
+
+    def _apply_password(self, state: str, url: str) -> None:
+        """Show whether visitors are asked for a password. UI thread."""
+        if self._password_busy or state not in ("on", "off"):
+            return
+        on = self._password_on = state == "on"
+        self.password_fold.set_title(f"Password: {state}")
+        if on:
+            text = ("Visitors are asked for a password before they see your dashboard. "
+                    f"The username is always {progress.PASSWORD_USER}. The password "
+                    "can't be shown again, so if it's forgotten, set a new one. That "
+                    "signs everyone out.")
+        else:
+            text = ("Anyone with the link can see your dashboard. To limit it to people "
+                    "you choose, set a password to share with them. It keeps the public "
+                    "out, but it isn't strong enough for confidential data.")
+        if url.startswith("http://"):
+            text += ("\n\nYour dashboard's address is http://, so the password could be "
+                     "read on its way over the internet. Turning on HTTPS, above, "
+                     "prevents that.")
+        self.password_summary.set(text)
+        self.password_label.set("New password:" if on else "Password:")
+        self.set_password_btn.configure(text="Change" if on else "Turn on")
+        self._update_password_buttons()
+
+    def _update_password_buttons(self) -> None:
+        ready = self._password_on is not None and not self._password_busy
+        self.set_password_btn.configure(state="normal" if ready else "disabled")
+        self.clear_password_btn.configure(
+            state="normal" if ready and self._password_on else "disabled")
+
+    def _set_password(self) -> None:
+        if self._password_on is None or self._password_busy:
+            return
+        password = self.password_var.get()
+        problem = progress.password_problem(password)
+        if problem:
+            self.password_result.set(problem)
+            return
+        if not ask(self, "Change the password?" if self._password_on else "Ask for a password?",
+                   "The web server restarts, so anyone using the dashboard is disconnected "
+                   "for a moment, and has to sign in with the new password.",
+                   "Change it" if self._password_on else "Turn it on"):
+            return
+        self._run_password_job(
+            password, "Setting the password…",
+            "Done. Send people the link, and these to sign in with:\n"
+            f"Username: {progress.PASSWORD_USER}\nPassword: {password}")
+
+    def _clear_password(self) -> None:
+        if not self._password_on or self._password_busy or not ask(
+                self, "Turn off the password?",
+                "Anyone with the link will be able to see your dashboard. The web server "
+                "restarts, so anyone using it now is disconnected for a moment.",
+                "Turn it off", "Keep it"):
+            return
+        self._run_password_job("", "Turning off the password…",
+                               "Done. Anyone with the link can see your dashboard.")
+
+    def _run_password_job(self, password: str, start_text: str, done_text: str) -> None:
+        self._password_busy = True
+        self._update_password_buttons()
+        self.password_result.set(start_text)
+
+        def done(_result, error) -> None:
+            self._password_busy = False
+            if error is None:
+                self.password_result.set(done_text)
+                self.password_var.set("")
+                self._apply_password("on" if password else "off", self.url)
+            else:
+                self.password_result.set("Nothing was changed. The reason is in the message.")
+                messagebox.showerror("That didn't work", error.full_text())
+            self._update_password_buttons()
+            self.refresh()
+            self.on_changed()      # who can see it, at the top
+
+        in_background(self, lambda: backend.set_password(password), done)
 
     def _save_logs(self) -> None:
         """Write the app's recent output to a file the researcher chooses."""
@@ -3084,7 +3198,8 @@ class MainWindow(ttk.Frame):
                 project_dir=dep.project_dir, data_dir=dep.data_dir,
                 data_subdir=dep.data_subdir, data_missing=dep.data_missing,
                 entry_file=dep.entry_file,
-                deployed_at=_friendly_time(dep.deployed_at), url=dep.url)
+                deployed_at=_friendly_time(dep.deployed_at), url=dep.url,
+                password=dep.password)
 
         in_background(self, read, self._apply_live)
 

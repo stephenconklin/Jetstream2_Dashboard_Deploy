@@ -48,6 +48,15 @@ says exited  "$gone"      "status --porcelain" "^data_missing=$gone\$"
 says exited  "$gone"      status  "isn't there: $gone"
 says exited  "$WORK/here" status  "!isn't there"
 
+# Whether there's a password shows without root, published or not.
+export DASHBOARD_PASSWORD_DIR="$WORK/password"
+says running "" "health --porcelain" '^password=off$'
+mkdir "$WORK/password"; : > "$WORK/password/location.conf"
+says running "" "health --porcelain" '^password=on$'
+says running "" "status --porcelain" '^password=on$'
+says absent  "" "status --porcelain" '^password=on$'
+unset DASHBOARD_PASSWORD_DIR
+
 # Not allowed to look is not the same as gone. (Root is always allowed.)
 if [[ "$(id -u)" -ne 0 ]]; then
   mkdir "$WORK/private"; chmod 000 "$WORK/private"

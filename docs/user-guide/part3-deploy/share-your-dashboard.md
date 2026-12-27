@@ -14,7 +14,8 @@ http://<your-instance-ip>/
 
 For example `http://149.165.170.42/`, or `https://your-name/` once you've
 [turned on HTTPS](#can-i-get-https), which is worth doing before you share it. Anyone, anywhere, with a browser can open
-it. No login, no VPN, no Jetstream2 account needed.
+it. No login, no VPN, no Jetstream2 account needed, unless you
+[set a password](step4-manage.md#password).
 
 The address is **stable for the life of the instance**. Rebooting doesn't change
 it, republishing doesn't change it, resizing doesn't change it. Deleting the
@@ -53,7 +54,9 @@ A short list worth walking before it goes in a paper or a mailing list.
 
 !!! danger "It really is public"
 
-    There is no access control. If your dashboard shows anything you wouldn't
+    Anyone with the link can open it. A [shared password](step4-manage.md#password)
+    keeps the public out, which suits a draft or a review, but it isn't strong
+    enough for confidential data. If your dashboard shows anything you wouldn't
     put on a public web page — participant data, unpublished results,
     site coordinates for a protected species — do not publish it this way. See
     [Questions people ask](../help/faq.md#is-my-dashboard-private).

@@ -101,6 +101,8 @@ publish the other started. What it prints is in
 | **Web address and HTTPS** · **Check** | `./deploy/lib/domain.sh <name>` (read-only) |
 | **Use this name with HTTPS** | `sudo ./deploy/bootstrap.sh --set-domain <name>` |
 | **Stop using this name** | `sudo ./deploy/bootstrap.sh --clear-domain` |
+| **Password** · **Turn on** / **Change** | `sudo ./deploy/password.sh --set` (asks for it) |
+| **Password** · **Turn off** | `sudo ./deploy/password.sh --off` |
 | **Save a report** | `./deploy/manage.sh report` |
 
 `status`, `health`, `disk` and `cleanup` all accept `--porcelain`.

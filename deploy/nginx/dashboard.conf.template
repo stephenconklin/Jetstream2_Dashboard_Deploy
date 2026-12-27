@@ -65,6 +65,8 @@ limit_req_zone $binary_remote_addr zone=dashreq:10m rate=__RATE_LIMIT__;
 # tightly as it could for a request/response app.
 limit_conn_zone $binary_remote_addr zone=dashconn:10m;
 
+include __PASSWORD_DIR__/http*.conf;
+
 upstream dashboard_app {
     server 127.0.0.1:__APP_HOST_PORT__ fail_timeout=0s;
     keepalive 32;
@@ -161,6 +163,10 @@ server {
     }
 
     location / {
+        # The optional shared password. The * makes a missing file fine: with
+        # no password set there's nothing to include.
+        include __PASSWORD_DIR__/location*.conf;
+
         limit_req  zone=dashreq burst=__RATE_BURST__ nodelay;
         limit_conn dashconn __CONN_LIMIT__;
 

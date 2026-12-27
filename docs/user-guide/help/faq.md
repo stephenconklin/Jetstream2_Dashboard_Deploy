@@ -6,30 +6,23 @@
 
 ### Is my dashboard private?
 
-**No.** Anyone with the address can open it. There is no login screen, no
-password, and no access control.
+**Not unless you set a password.** Anyone with the address can open it. The
+address is hard to guess, but that isn't security: search engines and automated
+scanners find servers routinely.
 
-The address is a number nobody would guess, which is *obscurity*, not
-*security* — search engines and automated scanners find IP addresses routinely.
-
-If your dashboard shows anything you wouldn't put on a public web page, don't
-publish it this way.
+If your dashboard shows anything confidential, don't publish it this way, even
+with a password.
 
 ### Can I add a password?
 
-Not through this tooling, which deliberately does one job. Your options, in
-increasing order of effort:
+Yes. On the **Manage** tab, open [Password](../part3-deploy/step4-manage.md#password),
+type one and press **Turn on**. Everyone signs in with the same password.
 
-1. **Put the login in your app.** Every framework can do it —
-   [`shinymanager`](https://datastorm-open.github.io/shinymanager/) for R Shiny,
-   [`streamlit-authenticator`](https://github.com/mkhorasani/Streamlit-Authenticator)
-   for Streamlit, `dash-auth` for Dash. Simplest, and it stays with your app.
-2. **Add HTTP basic auth in nginx.** A shared username and password in front of
-   everything. Needs editing
-   `deploy/nginx/dashboard.conf.template` and re-running provisioning — see
-   [the nginx front end](../reference/deployment.md#the-nginx-front-end).
-3. **Restrict by network.** Limit the instance's security group to your
-   institution's IP range, so it's only reachable from campus.
+If each person needs their own login, that has to be in your app:
+[`shinymanager`](https://datastorm-open.github.io/shinymanager/) for R Shiny, or
+[`streamlit-authenticator`](https://github.com/mkhorasani/Streamlit-Authenticator)
+for Streamlit. Don't combine the shared password with `dash-auth`: both use the
+browser's own sign-in box, and the app never receives what's typed there.
 
 ### Can I restrict it to my institution?
 

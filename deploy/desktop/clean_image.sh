@@ -64,6 +64,9 @@ done < <(find /etc/letsencrypt/live -mindepth 1 -maxdepth 1 -type d -printf '%f\
   [[ -z "$name" ]] || problems+=("The web server is set up for the domain name $name.")
 }
 
+[[ ! -d /etc/dashboard-deploy/password ]] \
+  || problems+=("The dashboard has a password, which every new server would share. Turn it off: sudo $REPO_DIR/deploy/password.sh --off")
+
 if [[ -n "$(find "$TARGET_HOME/dashboard-projects" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
   problems+=("There are projects in $TARGET_HOME/dashboard-projects. Move or delete them.")
 fi

@@ -436,6 +436,7 @@ render_nginx_site() {
       -e "s|__CONN_LIMIT__|$CONN_LIMIT|g" \
       -e "s|__PROXY_TIMEOUT__|$PROXY_TIMEOUT|g" \
       -e "s|__MAINTENANCE_ROOT__|$MAINTENANCE_ROOT|g" \
+      -e "s|__PASSWORD_DIR__|$PASSWORD_DIR|g" \
       "$SCRIPT_DIR/nginx/dashboard.conf.template" > "$NGINX_SITE"
 
   if [[ "$mode" == "https" ]]; then
@@ -661,6 +662,13 @@ if [[ "$MODE" == "check" ]]; then
          Check it with: ./deploy/lib/domain.sh $SERVER_NAME"
   fi
 
+  step "Password"
+  if [[ "$(password_state)" == "on" ]]; then
+    ok "visitors are asked for the shared password"
+  else
+    echo "    ---  none — anyone with the address can open the dashboard"
+  fi
+
   step "Listening sockets"
   # The security-critical line: anything on 0.0.0.0 other than nginx means an
   # app server is exposed to the internet directly.
@@ -689,6 +697,9 @@ fi
 # ---------------------------------------------------------------------------
 if [[ "$MODE" == "remove-proxy" ]]; then
   step "Removing the nginx front end"
+  # nginx is what asks for it, so without nginx the dashboard would be public.
+  [[ "$(password_state)" == "off" ]] || die "This dashboard has a password, which only works with nginx in front.
+       Turn it off first:  sudo $SCRIPT_DIR/password.sh --off"
   rm -f "$PROXY_STATE_FILE"
   ok "deleted $PROXY_STATE_FILE — the next deploy publishes on 0.0.0.0:80"
   rm -f /etc/nginx/sites-enabled/dashboard

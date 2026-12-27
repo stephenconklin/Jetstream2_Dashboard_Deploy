@@ -267,6 +267,56 @@ class Window(unittest.TestCase):
             self.window.refresh_live()
             self.pump(.5)
 
+    def test_password(self):
+        import ui
+        tab, said = self.window.manage_tab, []
+        real = self.backend.set_password, self.backend.health
+        state = {"password": "off"}
+
+        def set_password(password):
+            said.append(password)
+            state["password"] = "on" if password else "off"
+
+        self.backend.set_password = set_password
+        self.backend.health = lambda: {"verdict": "ok", "state": "running", "detail": "",
+                                       "url": "http://192.0.2.1/", **state}
+        self.dialogs.clear()
+        try:
+            self.window.notebook.select(3)
+            tab.password_fold.show(True)
+            tab.refresh()
+            self.pump(.5)
+            self.assertIn("HTTPS, above", tab.password_summary.get())
+            self.assertEqual(str(tab.clear_password_btn.cget("state")), "disabled")
+            tab.password_var.set("short")
+            tab._set_password()
+            self.assertEqual((said, self.dialogs), ([], []))
+            self.assertIn("at least 8", tab.password_result.get())
+            # Not without a yes; the stand-in for ask() says no.
+            tab.password_var.set("otter 42")
+            tab._set_password()
+            self.assertEqual(said, [])
+            self.dialogs.clear()
+            ask, ui.ask = ui.ask, lambda *_: True
+            try:
+                tab._set_password()
+                self.pump(.8)
+                self.assertEqual(said, ["otter 42"])
+                self.assertIn("Username: guest\nPassword: otter 42", tab.password_result.get())
+                self.assertIn("Password: on", tab.password_fold.toggle_btn.cget("text"))
+                self.assertEqual(tab.set_password_btn.cget("text"), "Change")
+                tab._clear_password()
+                self.pump(.8)
+                self.assertEqual(said, ["otter 42", ""])
+                self.assertIn("Password: off", tab.password_fold.toggle_btn.cget("text"))
+            finally:
+                ui.ask = ask
+        finally:
+            self.backend.set_password, self.backend.health = real
+            tab.password_fold.show(False)
+            tab.refresh()
+            self.pump(.5)
+
     def test_question_buttons(self):
         for press, expected in (("Replace it", True), ("Keep it", False), (None, False)):
             def answer():

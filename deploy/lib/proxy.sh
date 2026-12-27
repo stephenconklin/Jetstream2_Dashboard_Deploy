@@ -117,6 +117,15 @@ public_is_https() {
      && "$(_proxy_env_get PUBLIC_SCHEME)" == "https" ]]
 }
 
+# Where password.sh keeps the shared password's nginx settings. bootstrap.sh
+# writes this path into the site, so all of them agree on it.
+PASSWORD_DIR="${DASHBOARD_PASSWORD_DIR:-/etc/dashboard-deploy/password}"
+
+# Whether visitors are asked for the shared password: on or off.
+password_state() {
+  if [[ -f "$PASSWORD_DIR/location.conf" ]]; then echo on; else echo off; fi
+}
+
 # Where nginx answers, for messages.
 public_port_label() {
   if public_is_https; then echo "port 443 (HTTPS; port 80 redirects)"; else echo "port 80"; fi

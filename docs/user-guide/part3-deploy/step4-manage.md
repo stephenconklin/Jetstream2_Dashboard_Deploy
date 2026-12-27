@@ -189,6 +189,35 @@ Press **Check** again before using it, because the DNS may have changed.
 
 ---
 
+## Password { #password }
+
+Asks visitors for a password before they see your dashboard. It's off until you
+turn it on, and works for any kind of dashboard without changing your code.
+
+1. [Turn on HTTPS](#web-address) first if you can. It isn't required, but at an
+   `http://` address the password can be read on its way over the internet.
+2. Type a password of at least 8 characters and press **Turn on**.
+3. Send people three things: the link, the username **guest**, and the password.
+
+Their browser asks once, then remembers them for 30 days.
+
+- **Change** sets a new password and signs everyone out.
+- **Turn off** opens the dashboard to anyone with the link again.
+- **Forgotten it?** It can't be shown again. Set a new one.
+
+It stays on when you publish again, publish a different project, or restart the
+server. To have a dashboard protected from the start, set the password *before*
+you publish.
+
+!!! warning "What it's for"
+
+    One password that everyone shares is good for a draft, a review, or
+    collaborators. It can't tell people apart, and anyone who has it can pass it
+    on. Don't rely on it for confidential data, data about people, or anything
+    under a data agreement.
+
+---
+
 ## Storage
 
 <figure class="shot">

@@ -199,6 +199,9 @@ sudo ./deploy/bootstrap.sh --remove-proxy             # roll back to direct port
 ./deploy/lib/domain.sh <name>                         # does a domain name point here? (read-only)
 sudo ./deploy/bootstrap.sh --set-domain <name>        # serve https://<name>/
 sudo ./deploy/bootstrap.sh --clear-domain             # back to http://<IP>/
+sudo ./deploy/password.sh --set                       # ask visitors for a password (username: guest)
+sudo ./deploy/password.sh --off                       # stop asking
+./deploy/password.sh --status                         # password=on or password=off
 ```
 
 ## Host health

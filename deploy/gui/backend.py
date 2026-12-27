@@ -36,6 +36,7 @@ BUILD_AND_RUN = REPO_ROOT / "deploy" / "build_and_run.sh"
 RUN_DETACHED = REPO_ROOT / "deploy" / "gui" / "run_detached.sh"
 MANAGE = REPO_ROOT / "deploy" / "manage.sh"
 BOOTSTRAP = REPO_ROOT / "deploy" / "bootstrap.sh"
+PASSWORD = REPO_ROOT / "deploy" / "password.sh"
 DOMAIN_CHECK = REPO_ROOT / "deploy" / "lib" / "domain.sh"
 
 LOG_DIR = Path.home() / "dashboard-deploy-logs"
@@ -183,12 +184,15 @@ def _parse_porcelain(text: str) -> ProjectInfo:
     return info
 
 
-def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess[str]:
+def _run(cmd: list[str], timeout: int = 120, text: str = "") -> subprocess.CompletedProcess[str]:
     """Run a short, synchronous command with stdout and stderr kept apart.
 
     Separate streams matter for porcelain: warnings (the geospatial base
     image note, the CRAN drift warning) go to stderr, and merging them would
     corrupt the key/value stream on stdout.
+
+    ``text`` is what the command reads as its input, for a secret that mustn't
+    be in its arguments, which every account on the server can see.
     """
     try:
         proc = subprocess.Popen(
@@ -196,14 +200,14 @@ def _run(cmd: list[str], timeout: int = 120) -> subprocess.CompletedProcess[str]
             cwd=str(REPO_ROOT),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE if text else subprocess.DEVNULL,
             text=True,
             errors="replace",
         )
     except OSError as exc:
         raise BackendError(f"Could not run {Path(cmd[0]).name}.", str(exc)) from exc
     try:
-        out, err = proc.communicate(timeout=timeout)
+        out, err = proc.communicate(text or None, timeout=timeout)
     except subprocess.TimeoutExpired:
         # Not subprocess.run(timeout=…): that kills the child and then waits
         # for it, and a child running as root can't be killed from here, so
@@ -692,6 +696,7 @@ class Deployment:
     state: str = "absent"
     health: str = "unknown"
     url: str = ""
+    password: bool = False     # visitors are asked for the shared one
 
     @property
     def can_restore(self) -> bool:
@@ -709,7 +714,7 @@ def deployment() -> Deployment:
     if not st:
         raise BackendError("Couldn't check what's published.")
     if st.get("state", "absent") == "absent":
-        return Deployment()
+        return Deployment(password=st.get("password") == "on")
     return Deployment(
         project_dir=st.get("project_dir", ""),
         project_dir_exists=st.get("project_dir_exists") == "1",
@@ -722,6 +727,7 @@ def deployment() -> Deployment:
         state=st.get("state", "absent"),
         health=st.get("health", "unknown"),
         url=st.get("url", ""),
+        password=st.get("password") == "on",
     )
 
 
@@ -1005,7 +1011,8 @@ def mount_persistence(uuid: str, mountpoint: str) -> tuple[str, str]:
     return facts.get("status", ""), facts.get("where", "")
 
 
-def _run_as_root(args: list[str], timeout: int) -> subprocess.CompletedProcess[str]:
+def _run_as_root(args: list[str], timeout: int,
+                 text: str = "") -> subprocess.CompletedProcess[str]:
     """Run a root-only helper, asking for nothing the researcher can't give.
 
     Escalation order — passwordless sudo, then pkexec, then give up and let
@@ -1021,14 +1028,14 @@ def _run_as_root(args: list[str], timeout: int) -> subprocess.CompletedProcess[s
         # `timeout` runs as root, so it can stop a root command that this
         # process can't. Ours is only the backstop.
         proc = _run(["sudo", "-n", "timeout", "--kill-after=30", str(timeout), *args],
-                    timeout=timeout + 60)
+                    timeout=timeout + 60, text=text)
         if proc.returncode in (124, 137):
             raise BackendError(
                 f"That took longer than {_minutes(timeout)}, so it was stopped.",
                 proc.stderr or proc.stdout, proc.returncode)
         return proc
     if shutil.which("pkexec"):
-        return _run(["pkexec", *args], timeout=timeout)
+        return _run(["pkexec", *args], timeout=timeout, text=text)
     raise BackendError(
         "This step needs administrator rights, and neither passwordless sudo "
         "nor a password prompt is available here.\n\n"
@@ -1188,6 +1195,20 @@ def clear_domain() -> str:
         raise BackendError("Couldn't stop using the domain name.",
                            _bootstrap_failure(proc, "https-clear"), proc.returncode)
     return proc.stdout
+
+
+def set_password(password: str) -> None:
+    """Ask visitors for this password (password.sh --set). "" stops asking.
+
+    Restarts nginx, so whoever has the dashboard open is disconnected for a
+    moment. A failure leaves everything as it was.
+    """
+    proc = _run_as_root([str(PASSWORD), "--set" if password else "--off"], timeout=90,
+                        text=f"{password}\n" if password else "")
+    if proc.returncode != 0:
+        raise BackendError("The password wasn't changed.",
+                           (proc.stderr or proc.stdout).strip().removeprefix("FAILED "),
+                           proc.returncode)
 
 
 def fstab_preview(uuid: str, mountpoint: str, fstype: str) -> str:

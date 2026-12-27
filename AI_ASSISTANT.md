@@ -217,6 +217,13 @@ dashboards show an error as a normal page. So:
    It takes a minute or two, and changes nothing if it fails. Then give the
    `https://` address.
 
+5. If they want only some people to see it, it can ask for one shared password
+   (the username is always `guest`). Don't have them type it in this chat: they
+   set it under **4. Manage**, **Password** in the app, or in their own terminal on
+   the server with `sudo ./deploy/password.sh --set`. HTTPS first is better. It
+   isn't enough for confidential data. `./deploy/password.sh --status` says
+   whether it's on; then opening the page as a visitor gives a 401, which is right.
+
 **`state=failed`**: `visitors` says what people see now, `detail` has the lines
 that stopped it, and `advice` says what to try. A dashboard that was live before
 is still live, or was put back. Fix the cause on their computer, copy, check and

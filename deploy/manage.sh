@@ -113,6 +113,7 @@ cmd_status() {
       echo "state=$state"
       echo "health=unknown"
       echo "url="
+      echo "password=$(password_state)"
       echo "created="
       echo "project_dir="
       echo "project_dir_exists=0"
@@ -165,6 +166,7 @@ cmd_status() {
     echo "state=$state"
     echo "health=$health"
     echo "url=$url"
+    echo "password=$(password_state)"
     echo "created=$created"
     echo "project_dir=$project_dir"
     echo "project_dir_exists=$project_exists"
@@ -361,6 +363,7 @@ cmd_health() {
     echo "cpu_pct=$cpu_pct"
     echo "root_disk=$root_disk"
     echo "url=$(public_url)"
+    echo "password=$(password_state)"
     echo "data_missing=$data_missing"
     echo "detail=$detail"
     return 0
@@ -393,6 +396,7 @@ cmd_health() {
   echo "  root disk     ${root_disk:-unknown}"
   echo
   echo "URL:            $(public_url)"
+  echo "Password:       $(password_state)"
   echo
   # Said explicitly because it is the single most common misreading of a
   # green result, and the same caveat run_smoke_test() carries.

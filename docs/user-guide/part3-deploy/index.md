@@ -38,7 +38,8 @@ live now**, and **how far you've got** with what you're preparing.
 right now, whichever tab you're on. It reads *Nothing published yet* until you
 publish. After that it shows your dashboard's name, its link, when it was
 published, and two buttons: **Open dashboard**, and **Copy link** to share it.
-*Anyone with this link can see it* means exactly that: there's no password.
+*Anyone with this link can see it* means exactly that, unless you
+[set a password](step4-manage.md#password).
 
 A last line appears when what you're preparing isn't simply what's live:
 

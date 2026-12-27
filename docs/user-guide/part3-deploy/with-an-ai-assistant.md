@@ -39,8 +39,8 @@ things. It's there if you want to know why it asks for something.
       code, and any data it opens. If your data is confidential, restricted by an
       agreement, or about people, check that you're allowed to do that. If
       you're not sure, use the web desktop instead.
-    - **A published dashboard is public.** Anyone with the link can open it, with
-      no password. The assistant is told to ask you before publishing.
+    - **A published dashboard is public.** Anyone with the link can open it, unless
+      you [set a password](step4-manage.md#password) in the app. The assistant is told to ask you before publishing.
 
 ---
 

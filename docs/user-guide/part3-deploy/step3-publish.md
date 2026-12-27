@@ -31,8 +31,9 @@ or, for data kept in a separate folder:
 Check the folder's name, the main file, and the data line. This is your last
 chance to catch a wrong choice before spending build time on it.
 
-**Publishing makes it public.** Anyone with the link can open your dashboard,
-and there's no password, so be sure nothing in it has to stay private.
+**Publishing makes it public.** Anyone with the link can open your dashboard, so
+be sure nothing in it has to stay private. To share it with only some people,
+[set a password](step4-manage.md#password) first.
 
 The summary may also tell you one of these:
 

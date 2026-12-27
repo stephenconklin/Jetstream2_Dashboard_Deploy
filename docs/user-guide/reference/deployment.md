@@ -114,6 +114,37 @@ Tune the rest — upload size, rate limit, connection cap, timeout — in `deplo
 
 `/_deploy/health` (nginx's own liveness, answered without touching the app) and `/_deploy/unavailable.html` (the maintenance page, with `/_deploy/busy.html` for visitors over the limits) are served by nginx and never proxied. An app that wants to serve its own content at those paths cannot.
 
+### Password
+
+`deploy/password.sh` has nginx ask visitors for one shared password (HTTP basic
+authentication, username `guest`), so it works the same for every framework.
+
+```bash
+sudo ./deploy/password.sh --set       # asks for it; or pipe it in
+sudo ./deploy/password.sh --off
+./deploy/password.sh --status         # password=on or password=off
+```
+
+- **Its settings are separate files**, in `/etc/dashboard-deploy/password/`, which
+  the site includes if they exist. Republishing, re-running bootstrap and changing
+  the domain name leave them alone.
+- **Only a hash of the password is kept.** It's read from standard input, never
+  from an argument, which other accounts could see.
+- **A cookie takes over after the first sign-in**, for 30 days. Browsers don't all
+  repeat a basic-authentication password on a WebSocket, which Shiny and Streamlit
+  need. The cookie's value is random and replaced with each new password, which is
+  what signs everyone out.
+- **Nothing changes unless it works.** The new settings are tested, nginx is
+  restarted, and the site is asked for a page as a visitor would. If it doesn't
+  answer 401, the previous settings go back.
+- **This server's own checks aren't asked**: requests from `127.0.0.1` pass, so
+  `manage.sh health` still tests the whole path.
+- The app never receives the `Authorization` header, so an app with basic
+  authentication of its own (`dash-auth`) can't be used at the same time.
+- `bootstrap.sh --remove-proxy` refuses while a password is set, and
+  `clean_image.sh` won't prepare an image with one.
+- A server set up before this existed needs `sudo ./deploy/bootstrap.sh` once.
+
 ### TLS
 
 Let's Encrypt **cannot issue a certificate for a bare IP address**, so HTTPS

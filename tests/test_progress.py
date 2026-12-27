@@ -268,5 +268,20 @@ class Summary(unittest.TestCase):
         self.assertIn("twice as long", self.text(deps_state="will-generate-renv"))
 
 
+class Password(unittest.TestCase):
+    def test_who_can_see_it(self):
+        for password, words in ((False, "Anyone with this link can see it"),
+                                (True, "Anyone with this link and the password can see it")):
+            self.assertEqual(p.assess(draft(), live(password=password)).live_detail, words)
+        dated = p.assess(draft(), live(password=True, deployed_at="today")).live_detail
+        self.assertEqual(dated, "Published today · anyone with this link and the password can see it")
+
+    def test_what_is_refused(self):
+        for good in ("otter 42", "a:b$c`d\"e'", "x" * 128):
+            self.assertEqual(p.password_problem(good), "", good)
+        for bad in ("", "short12", "x" * 129, "pässword123", " leading1", "trailing1 ", "two\nlines1"):
+            self.assertNotEqual(p.password_problem(bad), "", bad)
+
+
 if __name__ == "__main__":
     unittest.main()

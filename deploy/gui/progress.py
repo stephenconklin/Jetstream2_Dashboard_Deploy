@@ -70,6 +70,7 @@ class Live:
     entry_file: str = ""
     deployed_at: str = ""          # already made friendly by the caller
     url: str = ""
+    password: bool = False         # visitors are asked for the shared one
 
     @property
     def exists(self) -> bool:
@@ -239,6 +240,25 @@ def http_warning(address: str) -> str:
             "http:// address. Turning on HTTPS avoids that, and it's free.")
 
 
+# The shortest that password.sh takes.
+PASSWORD_MIN = 8
+# The only username there is; password.sh sets it.
+PASSWORD_USER = "guest"
+
+
+def password_problem(typed: str) -> str:
+    """Why password.sh would refuse this password, or "" if it wouldn't."""
+    if len(typed) < PASSWORD_MIN:
+        return f"Use at least {PASSWORD_MIN} characters."
+    if len(typed) > 128:
+        return "Use 128 characters or fewer."
+    if not (typed.isascii() and typed.isprintable()):
+        return "Use plain letters, digits and symbols, without accents."
+    if typed != typed.strip():
+        return "It can't start or end with a space."
+    return ""
+
+
 def _live_line(live: Live) -> tuple[str, str, str]:
     """(level, sentence, what it means for visitors)."""
     if live.state == "checking":
@@ -261,7 +281,9 @@ def _live_line(live: Live) -> tuple[str, str, str]:
             "Visitors get an error page. See 4. Manage.")
     if up:
         when = f"Published {live.deployed_at} · " if live.deployed_at else ""
-        return DONE, f"Live: {name}", f"{when}{'a' if when else 'A'}nyone with this link can see it"
+        who = ("anyone with this link and the password can see it" if live.password
+               else "anyone with this link can see it")
+        return DONE, f"Live: {name}", when + (who if when else who.capitalize())
     if live.state == "running":
         return ATTENTION, f"Running, but not answering: {name}", (
             "It may still be starting. See 4. Manage.")
