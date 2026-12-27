@@ -50,11 +50,20 @@ lookup_public_ip() {
 # asking DNS who the address belongs to. Only Jetstream2's names are used:
 # another provider's name for an address may not be one that can have a
 # certificate, or that stays with the server.
+#
+# The second question goes straight to Jetstream2's name server. If anything
+# asks while a server is being made, before its name exists, the resolver there
+# goes on answering "no such name" for up to an hour: just when somebody new
+# publishes for the first time.
 own_name() {
   local ip name
   ip="$(lookup_public_ip)"
   [[ -n "$ip" ]] || return 0
   name="$(getent hosts "$ip" 2>/dev/null | awk 'NR == 1 { print tolower($2) }' || true)"
+  if [[ -z "$name" ]] && command -v dig >/dev/null 2>&1; then
+    name="$(dig +short +time=2 +tries=2 -x "$ip" @js2.jetstream-cloud.org 2>/dev/null \
+              | awk '/^[^;]/ { print tolower($1); exit }' || true)"
+  fi
   name="${name%.}"
   [[ "$name" == *.projects.jetstream-cloud.org ]] && printf '%s\n' "$name"
   return 0

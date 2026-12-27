@@ -720,8 +720,9 @@ if [[ "$DOMAIN_ONLY" -eq 1 ]]; then
 else
   host_apt_use_https_if_needed
   host_apt update -qq || die "$APT_FAILED"
-  # iproute2 provides `ss`, used above and by the port-conflict check below.
-  host_apt install -y -qq ca-certificates curl git gnupg lsb-release iproute2 || die "$APT_FAILED"
+  # iproute2 provides `ss`, used above and by the port-conflict check below;
+  # bind9-dnsutils provides `dig`, for own_name() in lib/domain.sh.
+  host_apt install -y -qq ca-certificates curl git gnupg lsb-release iproute2 bind9-dnsutils || die "$APT_FAILED"
   ok "base packages present"
 fi
 

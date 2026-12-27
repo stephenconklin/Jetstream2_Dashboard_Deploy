@@ -15,7 +15,14 @@ awk -v how="$1" -v q="$2" '$1 == q && (how == "hosts" || how == "ahostsv4") {
   END { exit !found }' "$NAMES"
 FAKE
 printf '#!/bin/bash\necho 10.0.0.5\n' > "$WORK/bin/hostname"
-chmod +x "$WORK/bin/getent" "$WORK/bin/hostname"
+# dig: what Jetstream2's own name server says, or that it can't be reached.
+cat > "$WORK/bin/dig" <<'FAKE'
+#!/bin/bash
+[[ "$*" == *"@js2.jetstream-cloud.org" && -s "$NAMES.dig" ]] && cat "$NAMES.dig"
+exit 0
+FAKE
+: > "$NAMES.dig"
+chmod +x "$WORK/bin/getent" "$WORK/bin/hostname" "$WORK/bin/dig"
 
 # ask <expected line>... -- <arguments>
 ask() {
@@ -48,6 +55,13 @@ ask "domain_ok=0" "reason=points_elsewhere" -- --own
 printf '%s\n' "$IP ec2-192-0-2-10.compute.amazonaws.com" > "$NAMES"
 ask "domain=" "domain_ok=0" "reason=empty" -- --own
 : > "$NAMES"
+ask "domain=" "reason=empty" -- --own
+# A new server: its resolver still says "no such name", Jetstream2's doesn't.
+printf '%s\n' "$OWN $IP" > "$NAMES"
+echo "My-Server.abc123.projects.jetstream-cloud.org." > "$NAMES.dig"
+ask "domain=$OWN" "domain_ok=1" "reason=ok" -- --own
+# That name server not answering isn't a name.
+echo ";; communications error to 149.165.156.250#53: timed out" > "$NAMES.dig"
 ask "domain=" "reason=empty" -- --own
 
 finish
