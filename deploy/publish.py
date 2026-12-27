@@ -99,6 +99,8 @@ def why_not(draft: progress.Draft, plan: progress.Plan, live: progress.Live) -> 
                     "one from the environment where the dashboard works.")
         if draft.data_mode == "mount" and not draft.data_dir:
             return "It hasn't been told where the dashboard's data is."
+        if draft.data_mode == "mount" and draft.data_dir_empty:
+            return f"{draft.data_dir} is empty. Copy the data there first."
     return why
 
 

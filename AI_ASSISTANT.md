@@ -79,14 +79,17 @@ Find the folder that holds the dashboard's main file. Check for:
   storage volume (step 3).
 - **Paths that only exist on their computer**, such as `C:/Users/…`,
   `/Users/…` or `setwd(…)`. Files should be read by a path inside the project.
-  On the server, capital letters in file names matter.
+  On the server, capital letters in file names matter; where they differ, change
+  the code, not the file.
 - **Secrets**: passwords, API keys, `.env` files. Nothing secret may go into the
   published copy. `.env` is left out when publishing, so a dashboard that needs
   one won't have it. Tell the person.
 
-`check` in step 4 finds most of these for you. Copying the project there and
-checking it doesn't make it public, so you can do that before anything is fixed.
-Then put all your questions to the person at once: what to fix, where the data
+`check` in step 4 finds most of these for you, but it doesn't compare a Python
+project's imports with its `requirements.txt`: do that yourself.
+
+Copying the project there and checking it doesn't make it public, so you can do
+that before anything is fixed. Then put all your questions to the person at once: what to fix, where the data
 goes, what would be replaced, and whether to publish.
 
 ## 3. Copy it to the server
@@ -128,8 +131,10 @@ rsync -az DATA/ exouser@ADDRESS:/media/volume/VOLUME/NAME-data/
 
 It isn't published with the code. The dashboard sees that folder as `data/` inside
 the project, so `counts.csv` in it is read as `data/counts.csv`. If the person named only the volume, look at what's in it and
-ask which folder. If `df` shows the same disk for that folder as for `/`, no volume
-is attached there: say so, because data put there is lost with the server.
+ask which folder. If the volume is empty, the data is probably still on their
+computer: ask where, and whether to copy it. If `df` shows the same disk for that
+folder as for `/`, no volume is attached there: say so, because data put there is
+lost with the server.
 
 ## 4. Check, then publish
 
@@ -186,7 +191,8 @@ dashboards show an error as a normal page. So:
    plot. If you can use a browser, look at it yourself first. A picture from
    Chrome run with `--headless --screenshot` will do, if it's on this computer.
    Give it several seconds, since plots appear after the page does. A page
-   fetched with `curl` won't do: it's nearly empty until a browser runs it.
+   fetched with `curl` won't do: it's nearly empty until a browser runs it. Say
+   which tabs and menu choices you didn't see.
 2. Then read what it printed: `./deploy/manage.sh logs 100`. For R Shiny this is
    the only place that names the real error behind "An error has occurred".
    Its "Running as root unnecessarily" line is always there and can be ignored.

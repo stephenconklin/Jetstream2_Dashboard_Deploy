@@ -102,7 +102,9 @@ class Publish(Scratch):
         self.assertEqual(self.run_it("check", self.project, "--data-with-app")[0], 0)
         volume = self.dir / "volume"
         volume.mkdir()
-        self.assertIn("empty", self.run_it("check", self.project, "--data-dir", volume)[1]["reason"][0])
+        empty = self.run_it("check", self.project, "--data-dir", volume)[1]["reason"][0]
+        self.assertIn("is empty", empty)
+        self.assertNotIn("step", empty)
         (volume / "x.csv").write_text("a\n")
         self.assertEqual(self.run_it("check", self.project, "--data-dir", volume)[0], 0)
         self.assertEqual(self.run_it("check", self.project, "--data-dir", self.dir / "nowhere")[0], 1)
