@@ -272,6 +272,12 @@ and vice versa. See
 `~/dashboard-deploy-logs/` on the instance. Every publish leaves a timestamped
 file, and **Save a report** writes its bundle there too.
 
+### Can an AI assistant do this for me?
+
+Yes, if it can run commands on your own computer, as Claude Code can. See
+[Publish with an AI assistant](../part3-deploy/with-an-ai-assistant.md), which
+also says what the assistant's company gets to see.
+
 ### How do I update the deployment tooling itself?
 
 ```bash

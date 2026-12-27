@@ -130,6 +130,7 @@ Try it against a bundled example first — one per framework, in [`examples/`](e
 | | |
 |---|---|
 | 📖 **[User guide](https://jetstream2-dashboard-deploy.readthedocs.io/)** | Start here. Creating the instance and storage volume, preparing your project, publishing it, keeping it running. Assumes no Docker and no terminal. |
+| 🤖 **[Publish with an AI assistant](docs/user-guide/part3-deploy/with-an-ai-assistant.md)** | One message to paste into Claude Code, or another assistant that can run commands on your computer. It follows [`AI_ASSISTANT.md`](AI_ASSISTANT.md). |
 | 🔧 **[Deployment reference](docs/user-guide/reference/deployment.md)** | Every environment variable, health verdict, and design decision, with the reasoning. |
 | 📤 **[Getting files onto the instance](docs/user-guide/reference/getting-your-files-onto-the-instance.md)** | Git, drag-and-drop, rsync, cloud storage. |
 | ⌨️ **[Command line equivalents](docs/user-guide/reference/command-line.md)** | Every button in the application, and the command it runs. |
@@ -142,6 +143,7 @@ Try it against a bundled example first — one per framework, in [`examples/`](e
 deploy/
 ├── build_and_run.sh         # the one script: detect framework, build, run, smoke-test
 ├── bootstrap.sh             # root-only: provision the host (Docker, nginx, TLS, swap, autoheal)
+├── publish.py               # publish in the background, with an answer a program can read
 ├── manage.sh                # status / health / logs / restart / stop / disk / report
 ├── deploy.env.example       # template for bootstrap's host-specific settings
 ├── lint.sh                  # shellcheck + python syntax check (the tests are in ../tests/)

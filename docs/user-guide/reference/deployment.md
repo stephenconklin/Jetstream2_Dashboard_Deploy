@@ -273,6 +273,21 @@ How it fits together:
 
 **The optional second argument** is the image/container name (default `dashboard-app`). Docker requires it to be lowercase letters, digits, and `.` `_` `-` separators, starting and ending with a letter or digit — `build_and_run.sh` validates this before doing any work and suggests a corrected name, rather than letting `docker build` reject the tag several steps later.
 
+### Publishing in the background
+
+`deploy/publish.py` publishes without tying the deploy to your connection, and answers in `key=value` lines. It's what [an AI assistant](../part3-deploy/with-an-ai-assistant.md) uses, and it runs the desktop application's own code, so both make the same decisions and either can follow a publish the other started.
+
+| Command | What it does |
+|---|---|
+| `check PROJECT` | Looks only. `ready=yes` or `no`, with `reason`, `summary`, `code_note`, `replaces` and others |
+| `start PROJECT` | Begins and returns at once. `state=running`, or `refused` with a `reason` |
+| `wait [--seconds N]` | Returns when it ends, or after N seconds (50 unless you say). `state` is `running`, `published`, `failed`, `stopped` or `none`; a failure adds `visitors`, `detail` and `advice` |
+| `stop` | Stops the publish that's running. A dashboard that's live stays live |
+
+`check` and `start` take `--main-file`, `--data-dir`, `--data-with-app`, `--data-subdir`, `--framework` and `--base-image`, which match the [environment variables](#environment-variables) below. **`start` refuses to replace a different project** unless `--replace` gives the name it reports as `replaces=`. A key can repeat, for text of several lines. Exit status: 0 for done (from `wait`, published), 1 for refused or failed, 2 for wrong usage, 10 for still running.
+
+Unlike the script, it never asks anything, and it refuses when Docker isn't answering or it can't tell what's live.
+
 ### Following a deploy from another program
 
 Set `DASHBOARD_PROGRESS_FILE` to a file name and the deploy appends short `key=value` lines to it as it goes, so a program can show where it's up to, and why it stopped, without reading the output meant for people. The desktop application does exactly this. Unset, nothing is written.

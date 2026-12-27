@@ -102,6 +102,7 @@ nav:
       - "Step 3 · Publish": part3-deploy/step3-publish.md
       - "Step 4 · Manage": part3-deploy/step4-manage.md
       - Share and update your dashboard: part3-deploy/share-your-dashboard.md
+      - Publish with an AI assistant: part3-deploy/with-an-ai-assistant.md
 
   - Help:
       - When something goes wrong: help/troubleshooting.md

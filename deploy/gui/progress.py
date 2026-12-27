@@ -116,6 +116,13 @@ def _same_path(a: str, b: str) -> bool:
     return os.path.realpath(a) == os.path.realpath(b)
 
 
+def default_data_mode(info) -> str:
+    """Publish the data with the app, which asks nothing of the researcher,
+    unless there's too much of it or the code reads a data folder the project
+    doesn't have: its data lives elsewhere, and it would start with none."""
+    return "mount" if info.too_big_to_bundle or info.reads_missing_data_dir else "bundle"
+
+
 def _app_step(d: Draft) -> Step:
     info = d.info
     if d.checking and info is None:
@@ -453,12 +460,20 @@ class Failure:
     advice: str
 
 
+# Exit statuses that mean "told to stop" rather than "went wrong": 128 plus the
+# signal, for Ctrl-C, SIGKILL and SIGTERM.
+STOP_CODES = (130, 137, 143)
 PUT_BACK = 3         # build_and_run.sh: the previous dashboard is back
 _HELP = ("If you're not sure what it means, save a report and send it to "
          "whoever helps you.")
 _MISSING_FILE = re.compile(
     r"No such file or directory|cannot open file|does not exist|FileNotFoundError")
 _DISK_FULL = re.compile(r"no space left on device", re.IGNORECASE)
+
+
+def last_lines(text: str) -> str:
+    """The end of a log, to show when no clearer reason was recorded."""
+    return "\n".join([line for line in text.splitlines() if line.strip()][-12:])
 
 
 def failure(run: Run, code: int | None, live: Live, tail: str,

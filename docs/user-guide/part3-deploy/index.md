@@ -98,6 +98,11 @@ Two consequences:
   shows up in the application, and vice versa. See
   [Command line equivalents](../reference/command-line.md).
 
+!!! tip "Do you use an AI assistant that can run commands?"
+
+    It can do this part for you, from your own computer, with one message to
+    paste. See [Publish with an AI assistant](with-an-ai-assistant.md).
+
 ---
 
 ## Before you open it

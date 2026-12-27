@@ -815,6 +815,21 @@ def clone_repo(url: str, name: str = "") -> Path:
     return dest
 
 
+def folder_is_empty(path: str) -> bool:
+    """Whether a directory holds no files at any depth.
+
+    Cheap on purpose — stops at the first file rather than walking a
+    dataset that may be very large.
+    """
+    try:
+        for entry in Path(path).rglob("*"):
+            if entry.is_file():
+                return False
+    except OSError:
+        return False
+    return True
+
+
 def _is_zip_junk(name: str) -> bool:
     """Files macOS adds to every .zip it makes, which aren't the project's."""
     parts = name.split("/")

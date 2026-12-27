@@ -170,14 +170,9 @@ class Shared:
 
     def changed(self) -> None:
         if self.info is not None and not self.data_mode:
-            # Publish the data with the app — it needs nothing from the
-            # researcher at all — unless the folder is too big to, or the code
-            # reads a data folder the project doesn't have (its data lives
-            # elsewhere, so publishing it as-is would start an app with none).
-            self.data_mode = ("mount" if self.info.too_big_to_bundle
-                              or self.info.reads_missing_data_dir else "bundle")
+            self.data_mode = progress.default_data_mode(self.info)
         self.data_dir_empty = (self.data_mode == "mount" and bool(self.data_dir)
-                               and _folder_is_empty(self.data_dir))
+                               and backend.folder_is_empty(self.data_dir))
         if (self.build in ("done", "failed") and self.project_dir
                 and self.project_dir != self.build_project):
             self.build = ""
@@ -243,22 +238,6 @@ def _friendly_time(stamp: str) -> str:
     if not when:
         return stamp
     return time.strftime("%d %b %Y at %H:%M", time.localtime(when))
-
-
-def _folder_is_empty(path: str) -> bool:
-    """Whether a directory holds no files at any depth.
-
-    Cheap on purpose — stops at the first file rather than walking a
-    dataset that may be very large.
-    """
-    from pathlib import Path
-    try:
-        for entry in Path(path).rglob("*"):
-            if entry.is_file():
-                return False
-    except OSError:
-        return False
-    return True
 
 
 class WrapLabel(ttk.Label):
@@ -1547,9 +1526,6 @@ class DeployTab(ttk.Frame):
     is always one press away, and never the only place something is said.
     """
 
-    # Exit statuses that mean "told to stop" rather than "went wrong":
-    # 128 plus the signal, for Ctrl-C, SIGKILL and SIGTERM.
-    STOP_CODES = (130, runner.KILLED_EXIT_CODE, 143)
     MAX_STEPS = 5
 
     def __init__(self, parent, shared: Shared, app_tab: AppTab) -> None:
@@ -1830,8 +1806,7 @@ class DeployTab(ttk.Frame):
 
     def _show_failure(self) -> None:
         """Said again on every refresh, since what visitors see can change."""
-        tail = "\n".join([line for line in self.log.get("1.0", "end").splitlines()
-                          if line.strip()][-12:])
+        tail = progress.last_lines(self.log.get("1.0", "end"))
         shown = progress.failure(self._run, self._code, self.shared.live, tail,
                                  self._cut_off)
         if shown == self._failure_shown:
@@ -1967,7 +1942,7 @@ class DeployTab(ttk.Frame):
             self._run = progress.read_run(handle.progress_text())
             self._took = (handle.ended() or time.time()) - handle.started
         self._code, self._cut_off = code, False
-        stopped = code != 0 and (stopping or code in self.STOP_CODES)
+        stopped = code != 0 and (stopping or code in progress.STOP_CODES)
         self.shared.build = "done" if code == 0 else "" if stopped else "failed"
         if stopping:
             self.note.set("Publishing was stopped. The bar at the top shows what's "
@@ -2012,7 +1987,7 @@ class DeployTab(ttk.Frame):
         _fill_text(self.log, runner.read_tail(run.log_path))
         self._describe(run)
         self._code = run.exit_code()
-        self._cut_off = self._code in (None, *self.STOP_CODES)
+        self._cut_off = self._code in (None, *progress.STOP_CODES)
         backend.mark_seen(run)
         self.shared.build = "failed"
         self.shared.changed()

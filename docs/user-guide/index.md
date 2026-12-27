@@ -48,7 +48,8 @@ copy it.
     Open the web desktop, click the **Deploy My Dashboard** icon, and work
     through its four tabs. Then check on it, read its logs, and update it.
 
-    *15 minutes of clicking; the build itself takes a few minutes.*
+    *15 minutes of clicking; the build itself takes a few minutes.* Or have
+    [an AI assistant](part3-deploy/with-an-ai-assistant.md) do it for you.
 
 -   :material-lifebuoy: **[Help](help/troubleshooting.md)**
 

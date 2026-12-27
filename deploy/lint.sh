@@ -50,7 +50,7 @@ echo "shellcheck: clean"
 # shell, and catches the typo class of error before it reaches an instance
 # where there's no terminal to show a traceback.
 if command -v python3 >/dev/null 2>&1; then
-  echo "python: compiling deploy/gui, deploy/docker, tests"
-  python3 -m compileall -q deploy/gui deploy/docker tests
+  echo "python: compiling deploy, tests"
+  python3 -m compileall -q deploy tests
   echo "python: clean"
 fi

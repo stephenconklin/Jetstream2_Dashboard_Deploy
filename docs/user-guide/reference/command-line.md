@@ -69,13 +69,18 @@ BASE_IMAGE=rocker/geospatial:4.4.1 \
 ```
 
 The application runs builds **detached** so they survive a dropped desktop
-session. To get the same from a terminal, use `nohup`, `tmux` or `screen`:
+session. `publish.py` does the same from a terminal, and says how it ended:
 
 ```bash
-tmux new -s build
-./deploy/build_and_run.sh ~/salmon-dashboard
-# detach with Ctrl-b d, reattach later with: tmux attach -t build
+./deploy/publish.py check ~/salmon-dashboard   # look only; changes nothing
+./deploy/publish.py start ~/salmon-dashboard   # begins, and returns at once
+./deploy/publish.py wait                       # the step it's on, or the result
+./deploy/publish.py stop
 ```
+
+It shares the application's record of what's running, so either can follow a
+publish the other started. What it prints is in
+[the reference](deployment.md#publishing-in-the-background).
 
 ---
 
