@@ -308,8 +308,9 @@ UUID=8f3c...  /media/volume/salmon-data  ext4  defaults,nofail,x-systemd.device-
       can't reach.
     - **`x-systemd.device-timeout=10s`** stops the boot waiting 90 seconds for
       a missing disk.
-    - The existing file is **backed up first**, the result is **validated**,
-      and if validation fails the backup is **restored automatically**.
+    - The new line is **checked before anything changes**, the existing file is
+      **backed up**, and if the volume can't be mounted with the new line, the
+      old file is **put back automatically**.
     - Running it twice can't create a duplicate entry.
 
     The full reasoning is in

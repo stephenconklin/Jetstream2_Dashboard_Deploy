@@ -24,7 +24,7 @@ instance loses it, and so can shelving it, unless you
 
 !!! tip "Where to find it again"
 
-    - The application's **Manage** tab shows it in the headline
+    - The bar at the top of the application shows it, on every tab
     - Exosphere shows it on the instance page
     - It's the instance's floating IP — the number you noted in Part 1
 
@@ -131,7 +131,7 @@ institution gives you, such as `salmon.myuniversity.edu`.
         HTTPS for it. The same applies to any other DNS service that proxies
         traffic.
 2. **In the application, on the Manage tab**, type the name under
-   [Web address](step4-manage.md#web-address) and press **Check**. Once it
+   [Web address and HTTPS](step4-manage.md#web-address) and press **Check**. Once it
    says the name points to this server, press **Use this name with HTTPS**.
 
 ### Either way
@@ -177,8 +177,8 @@ current address. The message says why. To go back to the IP address later, press
     Get the new code onto the instance, then press **Publish again** on
     tab 3.
 
-    **Minutes.** Much faster than the first build, because everything unchanged
-    is reused.
+    **Usually under a minute**, because everything unchanged is reused. Longer
+    if you've changed your package list.
 
 </div>
 
@@ -195,7 +195,8 @@ cd ~/my-dashboard && git pull
 ```
 
 Then press **Publish again** on tab 3. Your live dashboard keeps
-serving until the new build is ready, so visitors see no gap.
+serving while the new version is built, and is offline only while the new one
+starts.
 
 If you'd rather not use a terminal at all, go to tab 1 and download from the Git
 address again — it fetches the current version.

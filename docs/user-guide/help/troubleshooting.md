@@ -83,9 +83,10 @@ Then open the Manage tab and match the headline:
        - **A missing package** → your package list is incomplete
        - **An error in the startup code** → the traceback names the line
 
-??? failure "“The web server isn't serving” / “can't reach the app”"
+??? failure "“The web server in front of your dashboard is down” / “can't reach your dashboard”"
 
-    Your app is fine; nginx in front of it isn't. See
+    The problem is in nginx, the web server in front of your app, or between the
+    two. See
     [nginx problems](#nginx-problems) below.
 
 ??? failure "The Manage tab says everything is fine, but I still can't load it"
@@ -332,9 +333,11 @@ nginx is the web server sitting in front of your dashboard, handling port 80.
 When the Manage tab distinguishes a *web server* problem from an *app* problem,
 this is what it means.
 
-These need a terminal.
+Some of these need a terminal.
 
-??? failure "“The web server isn't serving”"
+??? failure "“The web server in front of your dashboard is down.”"
+
+    Reboot the instance in Exosphere, or in a terminal:
 
     ```bash
     sudo systemctl status nginx
@@ -350,10 +353,10 @@ These need a terminal.
     sudo ./deploy/bootstrap.sh
     ```
 
-??? failure "“The web server can't reach the app”"
+??? failure "“The web server can't reach your dashboard.”"
 
-    Both are running but not talking. Usually the app is still starting up —
-    wait a minute and press **Check now**.
+    Both are running but not talking. Press **Restart** on the Manage tab, wait
+    a minute, then press **Check now**.
 
     If it persists:
 

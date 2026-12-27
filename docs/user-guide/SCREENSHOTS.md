@@ -187,16 +187,17 @@ Capture these on a real instance with a real (or demo) project published.
 
 ---
 
-## The README (3 shots, done)
+## The README (4 pictures, done)
 
-The repository's front page has three images of its own, in
-`docs/assets/readme/`, all of one demo project with made-up data:
+The repository's front page has four images of its own, in
+`docs/assets/readme/`. The first three are of one demo project with made-up data:
 
 | # | Filename | What it shows |
 |---|---|---|
 | R1 | `01-desktop-app.png` | The application on tab 1, with the project live |
 | R2 | `02-published-dashboard.png` | That dashboard in a browser |
 | R3 | `03-manage-tab.png` | The Manage tab: everything working, with the app's output open |
+| R4 | `04-video.png` | The video's thumbnail with a play button, linked to YouTube |
 
 Retake R1 and R3 when the application's look changes. Hide the server's
 address, as they do: the README is the most-viewed page in the repository.
@@ -220,14 +221,14 @@ Not referenced by any page yet — add the figure markup if you capture them.
 ## Tracking progress
 
 - [x] Part 1 — Exosphere (9 shots)
-- [x] Part 3 — getting in (4 shots)
-- [x] Part 3 — tab 1 (5 shots)
-- [x] Part 3 — tab 2 (5 shots)
-- [x] Part 3 — tab 3 (5 shots)
-- [x] Part 3 — tab 4 (6 shots)
-- [x] README (3 shots)
+- [x] Part 3 — getting in (5 shots)
+- [x] Part 3 — tab 1 (4 shots)
+- [x] Part 3 — tab 2 (6 shots)
+- [x] Part 3 — tab 3 (6 shots)
+- [x] Part 3 — tab 4 (8 shots)
+- [x] README (4 pictures)
 
-**34 shots for the guide, plus 3 for the README** (done).
+**38 shots for the guide, plus 4 pictures for the README** (done).
 Realistically two sessions: one in Exosphere while creating
 a fresh instance and volume (shots 1–12), and one on the instance working
 through a real publish end to end (shots 13–35). Doing the second in one pass,

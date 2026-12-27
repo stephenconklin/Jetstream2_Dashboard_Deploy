@@ -10,7 +10,8 @@ trust it over anything you remember about the project.
 **What you're working with.** One Jetstream2 server runs one dashboard: R Shiny,
 Plotly Dash, Python Shiny or Streamlit. The tool here works out which it is,
 builds it in Docker, and serves it at `http://<server address>/`, or `https://`
-with a domain name. There is no login page: whoever has the link can see it.
+with a domain name. Whoever has the link can see it, unless a
+shared password is set (step 5).
 
 ## Rules
 

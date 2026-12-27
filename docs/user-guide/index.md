@@ -14,7 +14,7 @@ copy it.
 
     Rent a server from Jetstream2 built from a prepared image, put your code and
     data on it, then click **Publish my dashboard**. Your dashboard gets a
-    permanent address like `http://149.165.xxx.xxx/` and stays up.
+    permanent web address and stays up.
 
 ## Watch it done
 
@@ -107,9 +107,9 @@ The result:
 
 | | |
 |---|---|
-| **Address** | `http://<your-instance-ip>/` — fixed, and yours as long as the instance exists |
+| **Address** | `http://<your-instance-ip>/`, or `https://` with a free name after one more click. Yours as long as the instance exists |
 | **Uptime** | Restarts by itself if it crashes, and comes back after the server reboots |
-| **Your data** | Lives on a separate storage volume, so you can update it without rebuilding anything |
+| **Your data** | Small files are published with your code. Large data lives on a separate storage volume, so you can update it without rebuilding anything |
 | **Cost** | Charged against your Jetstream2 allocation while the instance is on |
 
 !!! warning "It is public by default"

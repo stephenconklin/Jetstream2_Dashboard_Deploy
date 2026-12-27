@@ -10,7 +10,7 @@ meant to be done in order.
   <li><span class="steps__n">Tab 1</span> Your app — where your code is</li>
   <li><span class="steps__n">Tab 2</span> Your data — where your data lives</li>
   <li><span class="steps__n">Tab 3</span> Publish — build and go live</li>
-  <li><span class="steps__n">Tab 4</span> Manage — check on it, restart it, read its logs</li>
+  <li><span class="steps__n">Tab 4</span> Manage — check on it, restart it, read its logs, turn on HTTPS or a password</li>
 </ul>
 
 <figure class="shot">
@@ -67,8 +67,8 @@ at the top of tabs 1–3 says it in words:
 **Greyed out means "not yet", not "broken".** Tabs 2 and 3 open once step 1
 has found your dashboard. While a publish is running, tabs 1 and 2 are locked,
 since changing them couldn't affect a build that has already started. The
-publish button says why it's greyed, right beside it. Each step's **Next →**
-button lights up once that step is done.
+publish button says why it's greyed, right beside it. The **Next** button
+at the bottom of steps 1 and 2 lights up once that step is done.
 
 **The publish button says what it will do:** *Publish my dashboard* the first
 time, *Update my dashboard* after you've changed settings, *Publish again* when

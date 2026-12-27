@@ -62,7 +62,8 @@ On a fresh instance it opens on **1. Your app** with nothing selected.
 
 If a dashboard is **already published** on this instance, the application
 reopens on it — tabs 1 and 2 come back filled in with the project and data
-folder it's currently serving, and tab 1 says *Currently published*. It reads
+folder it's currently serving, and tab 1 says *This is the folder it was
+published from*. It reads
 that from the running dashboard itself, so it's accurate even if you published
 from a terminal, or from a different browser, or last month.
 

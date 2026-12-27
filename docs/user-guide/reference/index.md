@@ -42,6 +42,7 @@ maintaining the tooling rather than using it.
 | `~/dashboard-deploy-logs/` | Build logs and diagnostic reports |
 | `/media/volume/<name>/` | Your attached storage volumes |
 | `/etc/dashboard-deploy/proxy.env` | Records that nginx is in front |
+| `/etc/dashboard-deploy/password/` | The shared password's settings, if one is set |
 | `/etc/nginx/sites-available/dashboard` | The generated nginx site (**don't edit — regenerated**) |
 | `/var/log/nginx/dashboard.error.log` | Proxy-side errors |
 
@@ -57,7 +58,7 @@ maintaining the tooling rather than using it.
 | Low-disk warning | Below 15 GB free on `/` |
 | Startup grace period | 300 seconds |
 
-## The two scripts
+## The two main scripts
 
 **`bootstrap.sh` provisions the host. `build_and_run.sh` provisions the app.**
 That split is the organising principle of the whole repository — bootstrap

@@ -285,8 +285,16 @@ cd ~/Jetstream2_Dashboard_Deploy
 git pull
 ```
 
-Then publish again if a change affects how your dashboard is built. Your
-running dashboard is unaffected until you do.
+Then close the application and open it again, and publish again if a change
+affects how your dashboard is built. Your running dashboard is unaffected until
+you do.
+
+Some features are part of the server's own setup, such as the password. If the
+application says the server was set up before a feature existed, run this once:
+
+```bash
+sudo ./deploy/bootstrap.sh
+```
 
 ### Something's wrong that isn't covered anywhere
 

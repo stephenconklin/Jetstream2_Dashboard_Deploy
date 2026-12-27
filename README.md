@@ -68,19 +68,19 @@ Built for [Jetstream2](https://jetstream-cloud.org/), the NSF-funded research cl
 Two scripts with one clean split between them. **`bootstrap.sh` provisions the host; `build_and_run.sh` provisions the app.**
 
 ```
-                    ┌──────────────────────────────────────────────┐
-   internet  ───→   │  nginx  :80/:443                             │
-                    │    TLS · WebSockets · gzip · rate limiting   │
-                    └───────────────────┬──────────────────────────┘
+                    ┌────────────────────────────────────────────────┐
+   internet  ───→   │  nginx  :80/:443                               │
+                    │    HTTPS · password · WebSockets · rate limits │
+                    └───────────────────┬────────────────────────────┘
                                         │  127.0.0.1
-                    ┌───────────────────▼──────────────────────────┐
-                    │  your dashboard, in a container              │
-                    │    Shiny Server │ gunicorn │ shiny │ streamlit│
-                    └───────────────────┬──────────────────────────┘
+                    ┌───────────────────▼────────────────────────────┐
+                    │  your dashboard, in a container                │
+                    │    Shiny Server │ gunicorn │ shiny │ streamlit │
+                    └───────────────────┬────────────────────────────┘
                                         │
-                    ┌───────────────────▼──────────────────────────┐
-                    │  large data, mounted from a storage volume   │
-                    └──────────────────────────────────────────────┘
+                    ┌───────────────────▼────────────────────────────┐
+                    │  large data, mounted from a storage volume     │
+                    └────────────────────────────────────────────────┘
 ```
 
 Your code — and any small data kept beside it — is baked into the image, so it's self-contained and versioned. Large data on a storage volume is not, so you can update it without rebuilding. A health check feeds a watchdog that restarts the container if it stops answering.
@@ -148,7 +148,8 @@ deploy/
 ├── build_and_run.sh         # the one script: detect framework, build, run, smoke-test
 ├── bootstrap.sh             # root-only: provision the host (Docker, nginx, TLS, swap, autoheal)
 ├── publish.py               # publish in the background, with an answer a program can read
-├── manage.sh                # status / health / logs / restart / stop / disk / report
+├── manage.sh                # status / health / url / logs / restart / stop / disk / cleanup / report
+├── password.sh              # root-only: one shared password for the dashboard, on or off
 ├── deploy.env.example       # template for bootstrap's host-specific settings
 ├── lint.sh                  # shellcheck + python syntax check (the tests are in ../tests/)
 ├── lib/
@@ -157,9 +158,10 @@ deploy/
 │   ├── base_image.sh        #   which R or Python to build on, from the project's own files
 │   ├── check_code.sh        #   advisory check for laptop-only habits in the code
 │   ├── deps.sh              #   the package list: whose it is, and when to refresh it
+│   ├── progress.sh          #   which step a deploy is on, and why it failed
 │   ├── proxy.sh             #   where the container binds, and how it's health-checked
 │   ├── disk.sh              #   free space, and reclaiming it
-│   ├── domain.sh            #   whether a domain name points at this server
+│   ├── domain.sh            #   this server's own name, and whether another points here
 │   ├── host_apt.sh          #   package installs that wait for Ubuntu's own updates
 │   ├── vnc_firewall.sh      #   root-only: keep the web desktop's port off the internet
 │   ├── wait_for_volumes.sh  #   root-only: at boot, start Docker after the data volume

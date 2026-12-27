@@ -330,7 +330,7 @@ send it to.
     Get the new code onto the instance (`git pull` in the project folder, or
     download it again on tab 1), then press **Publish again** on tab 3.
 
-    Your existing dashboard keeps serving until the new one is ready.
+    Your existing dashboard keeps serving while the new one is built.
 
 ??? question "I want to publish a completely different dashboard here"
 

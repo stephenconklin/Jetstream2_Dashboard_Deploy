@@ -41,9 +41,15 @@ FRAMEWORK=dash ./deploy/build_and_run.sh /path/to/project                  # for
 BASE_IMAGE=rocker/geospatial:4.4.1 ./deploy/build_and_run.sh /path/to/project
 ```
 
-A long build run from a terminal dies with the terminal. Run it inside `tmux`
-instead: `tmux new -s build`, detach with Ctrl-b then d, reattach with
-`tmux attach -t build`.
+A long build run this way dies with the terminal. `publish.py` runs it in the
+background instead, and the application can follow it:
+
+```bash
+./deploy/publish.py check /path/to/project   # look only; changes nothing
+./deploy/publish.py start /path/to/project   # begins, and returns at once
+./deploy/publish.py wait                     # the step it's on, or the result
+./deploy/publish.py stop
+```
 
 ## Test dashboards
 
@@ -133,7 +139,7 @@ session or a closed window.
 ./deploy/gui/launch_gui.sh                                  # what the desktop icon runs
 ls -t ~/dashboard-deploy-logs | head                        # most recent build logs
 tail -f ~/dashboard-deploy-logs/$(ls -t ~/dashboard-deploy-logs | head -1)   # follow the current build
-cat ~/.local/state/dashboard-deploy/current.pid             # the build the application will reattach to
+cat ~/.local/state/dashboard-deploy/current.json            # the publish the application will reattach to
 ```
 
 ## Images and disk
@@ -142,7 +148,7 @@ cat ~/.local/state/dashboard-deploy/current.pid             # the build the appl
 docker images                              # every image and its size
 docker system df                           # Docker's disk use by category
 docker image prune -f                      # dangling images (part of `manage.sh cleanup`)
-docker builder prune -f                    # build cache (part of `manage.sh cleanup`; next build is slower)
+docker builder prune -f                    # build cache nothing uses any more (part of `manage.sh cleanup`)
 du -sh ~/dashboard-deploy-logs             # build logs accumulate here
 df -h / /var/lib/docker                    # root disk, where images live
 ```

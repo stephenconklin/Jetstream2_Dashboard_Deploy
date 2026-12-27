@@ -53,6 +53,33 @@ The script is **idempotent**: re-running it is the normal way to apply a change 
 | `sudo ./deploy/bootstrap.sh <project>` | Provision, then build and deploy that project |
 | `sudo ./deploy/bootstrap.sh --check` | Read-only status snapshot; changes nothing |
 | `sudo ./deploy/bootstrap.sh --remove-proxy` | Roll back to publishing the container directly on port 80 |
+| `sudo ./deploy/bootstrap.sh --set-domain <name>` | Serve `https://<name>/`; see [TLS](#tls) |
+| `sudo ./deploy/bootstrap.sh --clear-domain` | Back to `http://<IP>/` |
+
+Add `--yes` to any of them to skip its questions.
+
+### Host settings
+
+All optional, in `deploy/deploy.env`. The comments in
+[`deploy.env.example`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/deploy.env.example)
+explain each one. Run `sudo ./deploy/bootstrap.sh` to apply a change.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `SERVER_NAME` | empty | The domain name to serve HTTPS under. Usually set by `--set-domain`, not by hand |
+| `CERTBOT_EMAIL` | empty | Contact address for Let's Encrypt |
+| `CERTBOT_SERVER` | empty (Let's Encrypt) | Another certificate service, for testing |
+| `ENABLE_TLS` | `yes` | `no` keeps plain HTTP even with a `SERVER_NAME` |
+| `APP_HOST_PORT` | `8080` | The loopback port the container publishes on, behind nginx |
+| `DATA_DIR` | empty | The data folder, when bootstrap is given a project to deploy |
+| `CLIENT_MAX_BODY_SIZE` | `100m` | Largest file a visitor can upload |
+| `RATE_LIMIT`, `RATE_BURST` | `30r/s`, `200` | Requests allowed per address |
+| `CONN_LIMIT` | `128` | Open connections allowed per address |
+| `PROXY_TIMEOUT` | `3600s` | How long an idle connection is kept |
+| `SWAP_SIZE` | `2G` | Size of the swapfile; `0` for none |
+| `ENABLE_AUTOHEAL` | `yes` | The watchdog that restarts a stuck dashboard |
+| `ENABLE_UFW` | `no` | Ubuntu's firewall, allowing only SSH and nginx |
+| `PROTECT_VNC` | `yes` | Keeps the web desktop's ports closed to the internet |
 
 **It does not provision your data.** Research datasets belong on an attached Jetstream2 volume, not in a git clone or a Docker image. Attach and mount the volume first — see [getting your files onto the instance](getting-your-files-onto-the-instance.md) and [Reboot persistence](#reboot-persistence).
 
@@ -152,7 +179,7 @@ needs a DNS name pointed at the instance's floating IP. With no name — the
 default, and the usual Jetstream2 case — bootstrap renders the plain HTTP site
 exactly as it always has, and nothing below applies.
 
-The usual route is the desktop app's Manage tab (**Web address**), or its
+The usual route is the desktop app's Manage tab (**Web address and HTTPS**), or its
 command-line equivalents:
 
 ```bash
@@ -407,7 +434,7 @@ All optional; each is described in more detail in the relevant section below.
 
 **To update the app after a code change:** re-run `build_and_run.sh`. It rebuilds the image (Docker layer caching keeps this fast unless the system/package layers changed) and replaces the running container.
 
-**To swap in a completely different app on the same instance:** point `build_and_run.sh` at the new project instead — e.g. `./deploy/build_and_run.sh /path/to/other-project [image-name]`. The default image/container name is `dashboard-app` when you don't pass one, but you don't need to keep it consistent across deploys: `run_container()` in `common.sh` runs `docker rm -f <container-name>` for the new name, then also removes *any other* container currently bound to the host ports this tool uses — **both** port 80 and the configured `APP_HOST_PORT` — regardless of its name. Both, because adopting nginx moves the app to a loopback port while the container from the previous direct deploy is still sitting on 80, where it would block nginx from ever binding. The lookup reads each container's `.HostConfig.PortBindings` rather than using `docker ps --filter publish=`, whose meaning isn't reliably the *host* port across Docker versions — too narrow and a stale container keeps the port; too broad and `docker rm -f` could destroy an unrelated container, which on a desktop instance can be the Guacamole server the researcher is connected through. This cleanly stops and removes whatever's currently running — no manual cleanup needed — and the old image tag just gets overwritten rather than accumulating on disk.
+**To swap in a completely different app on the same instance:** point `build_and_run.sh` at the new project instead — e.g. `./deploy/build_and_run.sh /path/to/other-project [image-name]`. The default image/container name is `dashboard-app` when you don't pass one, but you don't need to keep it consistent across deploys: `run_container()` in `common.sh` sets the serving container aside until the new one answers (see "A new version that doesn't start" above), then removes *any other* container currently bound to the host ports this tool uses — **both** port 80 and the configured `APP_HOST_PORT` — regardless of its name. Both, because adopting nginx moves the app to a loopback port while the container from the previous direct deploy is still sitting on 80, where it would block nginx from ever binding. The lookup reads each container's `.HostConfig.PortBindings` rather than using `docker ps --filter publish=`, whose meaning isn't reliably the *host* port across Docker versions — too narrow and a stale container keeps the port; too broad and `docker rm -f` could destroy an unrelated container, which on a desktop instance can be the Guacamole server the researcher is connected through. No manual cleanup is needed, and the old image tag just gets overwritten rather than accumulating on disk.
 
 This tool is scoped to one app at a time per instance (see "Assumes one instance per project/researcher" at the top of this doc) — it doesn't support two apps running simultaneously: every container binds the same host port, so the port-based cleanup above is what prevents a differently-named second deploy from failing with "port is already allocated" or leaving the old container squatting on it. If you want two dashboards reachable at once, provision a second Jetstream2 instance rather than trying to run both here.
 
@@ -462,7 +489,7 @@ Serving:        nginx on port 80  ->  app on 127.0.0.1:8080
   public path   HTTP 200  (http://127.0.0.1/)
 ```
 
-`app direct` non-200 with `public path` non-200 is an app problem; `app direct` 200 with `public path` failing is a proxy problem. `--porcelain` emits every one of these as `key=value` (`verdict`, `app_http`, `public_http`, `nginx_http`, `nginx_service`, `proxy_enabled`, `app_bind`, `autoheal`, `restarts`, `mem_usage`, `cpu_pct`, `root_disk`, `url`, `detail`), which is what the GUI reads — it renders `verdict` through a lookup table and never parses the prose.
+`app direct` non-200 with `public path` non-200 is an app problem; `app direct` 200 with `public path` failing is a proxy problem. `--porcelain` emits every one of these as `key=value` (`verdict`, `app_http`, `public_http`, `nginx_http`, `nginx_service`, `proxy_enabled`, `app_bind`, `autoheal`, `restarts`, `mem_usage`, `cpu_pct`, `root_disk`, `url`, `password`, `data_missing`, `detail` and a few more), which is what the GUI reads — it renders `verdict` through a lookup table and never parses the prose.
 
 ### Container health checks and autoheal
 
@@ -500,7 +527,7 @@ Everything below assumes the default image/container name `dashboard-app`; subst
 
 `status`, `health`, `disk` and `cleanup` all accept `--porcelain` for stable `key=value` output.
 
-`report` bundles the health verdict, the disk figures, `docker ps -a`, the proxy state file, nginx's recent error log and the last 200 lines of the app's own log into a single timestamped file under `~/dashboard-deploy-logs/`. It collects nothing a researcher couldn't read themselves in the GUI — it exists because the alternative is asking someone on a remote desktop to run six commands and paste the output back.
+`report` bundles the health verdict, the disk figures, `docker ps -a`, the proxy state file, nginx's recent error log, the end of the last publish and the last 200 lines of the app's own log into a single timestamped file under `~/dashboard-deploy-logs/`. It collects nothing a researcher couldn't read themselves in the GUI — it exists because the alternative is asking someone on a remote desktop to run six commands and paste the output back.
 
 ```bash
 # The same things by hand
@@ -561,7 +588,7 @@ The safe subset of the commands below is wrapped up as two verbs, which is also 
 ./deploy/manage.sh cleanup    # reclaim it
 ```
 
-`cleanup` runs `docker image prune -f` (dangling layers only) and `docker builder prune -f` (the build cache). It deliberately does **not** use the `-a` variants or `docker container prune`: `-a` would remove the tagged dashboard image and the autoheal sidecar's image, turning "free up space" into "the next publish is a full rebuild and autoheal has to be re-pulled", and `container prune` would delete a *stopped* dashboard container — which is exactly the state someone is in right after pressing Stop, expecting to start it again. The threshold behind the low-disk warning lives in [`deploy/lib/disk.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/lib/disk.sh) (`LOW_DISK_GB`), shared with `bootstrap.sh` so the figure warned about at provision time and the one the GUI shows later cannot drift apart.
+`cleanup` runs `docker image prune -f` (dangling layers only) and `docker builder prune -f` (build cache nothing uses any more, so publishing again stays quick). It deliberately does **not** use the `-a` variants or `docker container prune`: `-a` would remove the tagged dashboard image and the autoheal sidecar's image, turning "free up space" into "the next publish is a full rebuild and autoheal has to be re-pulled", and `container prune` would delete a *stopped* dashboard container — which is exactly the state someone is in right after pressing Stop, expecting to start it again. The threshold behind the low-disk warning lives in [`deploy/lib/disk.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/lib/disk.sh) (`LOW_DISK_GB`), shared with `bootstrap.sh` so the figure warned about at provision time and the one the GUI shows later cannot drift apart.
 
 For anything more aggressive, the underlying commands:
 
@@ -701,7 +728,7 @@ Four tabs, read left to right:
 1. **Your app** — asks where the dashboard is now: on your own computer (a `.zip`, unpacked in one go), on GitHub, or already on this server. It immediately reports the framework it detected, shows the main file in a dropdown (any file that could be the app, plus **Choose another file…**; passed to the shell as `ENTRY_FILE`), and lists the dry-run's code-check notes.
 2. **Your data** — one question: are the data files *in the app folder* (published with it, `BUNDLE_DATA=1` when there's a data folder; the default unless the folder is over 1 GB) or *in a separate folder on this server*? The second shows the folder name the code uses (`DATA_SUBDIR`), attached storage volumes first with free space, the transfer routes, and a check of what arrived. It always shows the host-path → container-path mapping, which is the detail people most often get wrong.
 3. **Publish** — a plain-English summary, then the build as a list of named steps with times, and the outcome in the window: the link, or what went wrong and what visitors still see. The full output is one click away. The button stays disabled until the project is actually deployable.
-4. **Manage** — whether it's working and what to do if not, restart/start, stop and a report, with the app's own output, web address, storage and technical details folded away beneath.
+4. **Manage** — whether it's working and what to do if not, restart/start, stop and a report, with the app's own output, web address and HTTPS, password, storage and technical details folded away beneath.
 
 The named steps come from [`DASHBOARD_PROGRESS_FILE`](#following-a-deploy-from-another-program), not from reading the output.
 
@@ -717,7 +744,7 @@ The Manage tab is the monitoring half of this tool, and everything on it comes f
 The container is the source of truth rather than a state file, deliberately: it describes what is *actually serving*, so it cannot drift, it survives reboots, it is replaced atomically by the next deploy, and a deploy done from a terminal shows up in the GUI exactly like one done from the application. Four consequences worth knowing:
 
 - A container deployed **before** this existed carries no labels, so the GUI restores nothing and behaves exactly as it did previously. Re-publishing once fixes it.
-- The labels record where the app was **built from**, not a copy of what was in that folder. Edit the folder afterwards and the two genuinely differ, which is why tab 1 says *currently published* rather than *selected* and spells out that publishing again picks up the changes.
+- The labels record where the app was **built from**, not a copy of what was in that folder. Edit the folder afterwards and the two genuinely differ, which is why tab 1 says *This is the folder it was published from*, and that publishing again puts any changes live.
 - A publish that is **still running, or that failed while the window was closed**, comes first. Until one succeeds the live container describes the publish before it, so the application keeps what it asked for in `~/.local/state/dashboard-deploy/current.json` and reopens on that.
 - If the folder has since been **deleted or moved**, tab 1 says so instead of restoring. The dashboard keeps running regardless — its code was copied into the image at build time.
 
@@ -738,9 +765,9 @@ A volume that does come back can still come back too late. Exosphere mounts volu
 [`deploy/lib/persist_mount.sh`](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/blob/main/deploy/lib/persist_mount.sh) fixes this by adding an `/etc/fstab` entry. It runs as root (via `sudo`, or `pkexec` where that needs a password), and is written defensively because a bad fstab can leave an instance unbootable at an emergency console a remote-desktop user cannot reach:
 
 - `nofail`, so a detached volume never blocks boot, plus `x-systemd.device-timeout=10s`, since `nofail` alone still lets systemd wait 90 seconds for a missing device.
-- The existing file is backed up, then the result is validated with `findmnt --verify` and `mount -a`; if either complains, the backup is restored automatically.
+- The new line is checked by itself with `findmnt --verify` before anything changes, so an old problem elsewhere in the file isn't blamed on it. The existing file is then backed up, the finished one is moved into place in one step, and the backup is put back if the volume can't be mounted or the script is interrupted.
 - `systemctl daemon-reload` before mounting, because systemd caches mount units generated from fstab — skipping it produces the classic "worked when I tested it, did nothing after reboot".
-- Idempotent: an entry for the same UUID *or* mountpoint is reported and left alone, so pressing the button twice cannot create a duplicate.
+- Pressing the button twice can't create a duplicate: a line for the same volume and folder is left alone. A line for a volume that's no longer attached is replaced. If the volume or the folder is already used by another line, it says so and changes nothing.
 
 To do it manually instead:
 
@@ -762,9 +789,9 @@ sudo ./deploy/desktop/clean_image.sh --check   # what's in the way, and what wou
 sudo ./deploy/desktop/clean_image.sh           # the last step before imaging
 ```
 
-Don't skip the second script: an image is copied to every server made from it. It deletes SSH login keys from every account, passwords, the web desktop's login, the setup data Exosphere sent (which holds your key and the email address on it), settings, logs and shell history, and locks `exouser`'s password. Afterwards you can't log in to that instance again, so finish everything else first, and create the image without restarting it. It refuses, and deletes nothing, if the instance holds projects, a published dashboard, a data volume, or a domain name's certificate, whose private key would otherwise go to everyone.
+Don't skip the second script: an image is copied to every server made from it. It deletes SSH login keys from every account, passwords, the web desktop's login, the setup data Exosphere sent (which holds your key and the email address on it), settings, logs and shell history, and locks `exouser`'s password. Afterwards you can't log in to that instance again, so finish everything else first, and create the image without restarting it. It refuses, and deletes nothing, if the instance holds projects, a published dashboard, a data volume, a domain name's certificate, a dashboard password or a private SSH key, which would otherwise go to everyone.
 
-It installs `python3-tk` (**not** part of `python3` on Ubuntu — without it the desktop icon silently does nothing), `policykit-1`, `zenity`, `xdg-utils` and the transfer tools; clones this repo; installs the desktop launcher to both the applications menu and `~/Desktop` with the executable bit *and* GNOME's "trusted" flag; installs `persist_mount.sh` to `/usr/local/libexec`; adds an SSH login banner; and pre-pulls the base images: Python 3.11, and R 4.4.1 (the default) and 4.5.1, each plain and geospatial. That last one matters: `rocker/geospatial` is several GB (about 7 GB on disk for each R version), and pulling it during a researcher's first publish looks like a ten-minute hang.
+It installs `python3-tk` (**not** part of `python3` on Ubuntu — without it the desktop icon silently does nothing), `policykit-1`, `zenity`, `xdg-utils` and the transfer tools; clones this repo; installs the desktop launcher to both the applications menu and `~/Desktop` with the executable bit *and* GNOME's "trusted" flag; installs `persist_mount.sh` to `/usr/local/libexec`; adds an SSH login banner; turns off Ubuntu's offer to upgrade to its next version, which nothing here is tested on; and pre-pulls the base images: Python 3.11, and R 4.4.1 (the default) and 4.5.1, each plain and geospatial. That last one matters: `rocker/geospatial` is several GB (about 7 GB on disk for each R version), and pulling it during a researcher's first publish looks like a ten-minute hang.
 
 Build it on an `m3.medium` with its standard 60 GB disk, on Ubuntu 24.04. Then, in Horizon (**Edit Image**), set the image's **minimum disk** to 60 GB, so Exosphere refuses a disk too small for it, and its visibility to **community** when it's ready for everyone. Jetstream2 allows **public** only for its own featured images.
 
