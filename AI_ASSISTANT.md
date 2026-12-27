@@ -190,7 +190,8 @@ dashboards show an error as a normal page. So:
 1. Give the person the `url` and ask them to open it and try every tab, menu and
    plot. If you can use a browser, look at it yourself first. A picture from
    Chrome run with `--headless --screenshot` will do, if it's on this computer.
-   Give it several seconds, since plots appear after the page does. A page
+   Such a picture can be taken before plots and tables arrive, so an empty panel
+   in it doesn't prove a fault: look again, waiting longer. A page
    fetched with `curl` won't do: it's nearly empty until a browser runs it. Say
    which tabs and menu choices you didn't see.
 2. Then read what it printed: `./deploy/manage.sh logs 100`. For R Shiny this is
