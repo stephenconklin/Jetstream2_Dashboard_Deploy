@@ -8,9 +8,8 @@ document is the shot list.
 
 ---
 
-**Still missing** (26 December 2026): everything in Part 1, the two "Getting
-in" shots of Part 3 (11 and 12), and the two of a domain name (33a and 33b).
-Everything else below is done and shows the current window.
+**Still missing** (26 December 2026): everything in Part 1, and the two
+"Getting in" shots of Part 3 (11 and 12). Everything else below is done and shows the current window.
 
 ---
 
@@ -71,6 +70,9 @@ the projects and their data are made up. These things were arranged for the
 picture:
 
 - Addresses are replaced with `149.165.xxx.xxx`.
+- The domain name in 33a and 33b is `dashboard.example.org`, which nobody can
+  own. The window was given a passing check and an HTTPS address to show; no
+  real name was set up for them.
 - The volume in `p3-tab2-full`, `-locations`, `-routes` and `-verify` is a disk
   file mounted at `/media/volume/salmon-data`, shown to the application as an
   attached Exosphere volume. `p3-tab2-persist` is a real volume on a real

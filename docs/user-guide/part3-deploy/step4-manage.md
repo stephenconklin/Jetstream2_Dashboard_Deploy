@@ -151,11 +151,9 @@ Shows your dashboard's current address, and puts it on your own domain name
 with HTTPS. With no domain name, there's nothing to do here: the dashboard
 stays at `http://<your-instance-ip>/`.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-web-address.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-web-address.png"
+       alt="'Web address and HTTPS' open after a passing Check: dashboard.example.org typed in, a message that it points to this server, and Use this name with HTTPS ready to press.">
   <figcaption>"Web address and HTTPS" open, after a passing Check: the domain name
   typed in, the "points to this server" message, and Use this name with HTTPS
   enabled.</figcaption>
@@ -181,11 +179,9 @@ The application remembers the last name that passed **Check**, so you can
 close it while waiting for a DNS change and pick up where you left off.
 Press **Check** again before using it, because the DNS may have changed.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-web-address-https.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-web-address-https.png"
+       alt="'Web address and HTTPS' once HTTPS is on: the dashboard is served at https://dashboard.example.org, and Stop using this name can be pressed.">
   <figcaption>The same, once HTTPS is on: "served at
   https://… with HTTPS", and Stop using this name enabled.</figcaption>
 </figure>
