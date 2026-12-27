@@ -16,6 +16,21 @@ copy it.
     data on it, then click **Publish my dashboard**. Your dashboard gets a
     permanent address like `http://149.165.xxx.xxx/` and stays up.
 
+## Watch it done
+
+The whole process in six minutes, from creating the server to sharing the link.
+The pages that follow cover the same steps in more detail.
+
+<div class="video">
+  <iframe src="https://www.youtube-nocookie.com/embed/TPknG3Bp8kc"
+          title="Video tutorial: put your dashboard on the web with Jetstream2"
+          loading="lazy" referrerpolicy="strict-origin-when-cross-origin"
+          allow="encrypted-media; picture-in-picture; web-share" allowfullscreen></iframe>
+</div>
+
+[Watch on YouTube](https://youtu.be/TPknG3Bp8kc) if the player doesn't appear.
+It has captions and chapters.
+
 ---
 
 ## What you'll do

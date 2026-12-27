@@ -7,12 +7,15 @@
 Point it at an **R Shiny**, **Plotly Dash**, **Python Shiny**, or **Streamlit** project.<br>
 Get back a public URL that stays up.
 
-[**📖 Read the guide**](https://jetstream2-dashboard-deploy.readthedocs.io/) · [Quick start](#quick-start-command-line) · [How it works](#how-it-works) · [Getting help](#getting-help)
+[**📖 Read the guide**](https://jetstream2-dashboard-deploy.readthedocs.io/) · [**▶ Watch the tutorial**](https://youtu.be/TPknG3Bp8kc) · [Quick start](#quick-start-command-line) · [How it works](#how-it-works) · [Getting help](#getting-help)
 
 [![Docs](https://readthedocs.org/projects/jetstream2-dashboard-deploy/badge/?version=latest)](https://jetstream2-dashboard-deploy.readthedocs.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Tests](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/actions/workflows/tests.yml/badge.svg)](https://github.com/stephenconklin/Jetstream2_Dashboard_Deploy/actions/workflows/tests.yml)
 ![Frameworks](https://img.shields.io/badge/R%20Shiny%20·%20Dash%20·%20Python%20Shiny%20·%20Streamlit-supported-success)
+
+<a href="https://youtu.be/TPknG3Bp8kc"><img src="docs/assets/readme/04-video.png" alt="Watch the video tutorial on YouTube: Put your dashboard on the web with Jetstream2, 6 minutes, no terminal needed" width="75%"></a>
+<br><em>The whole process in six minutes, from creating the server to sharing the link. Opens on YouTube.</em>
 
 </div>
 
