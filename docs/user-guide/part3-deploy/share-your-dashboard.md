@@ -92,13 +92,22 @@ set up anything:
 
 1. In the application, open the **Manage** tab, then
    [Web address and HTTPS](step4-manage.md#web-address). Your server's name is
-   already filled in.
-2. Press **Use this name with HTTPS**, and confirm.
+   usually filled in already.
+2. **If the box is empty:** in Exosphere, open your instance's page and copy
+   **Hostname** from the **Credentials** box. Paste it into the application and
+   press **Check**.
+3. Press **Use this name with HTTPS**, and confirm.
 
 Then share the new `https://` address. The old `http://` one sends people to it.
 
-The first part of the name is the name you gave the instance in Exosphere, so
-choose one you're happy for people to see.
+!!! warning "The name becomes public for good"
+
+    The first part is the name you gave the instance in Exosphere. Every HTTPS
+    certificate goes on a public list that nothing is ever removed from, so if
+    yours has somebody's name in it, or anything else you'd rather keep private,
+    rename the instance before you turn HTTPS on. Then copy its new **Hostname**
+    from Exosphere as in step 2. Don't rename it afterwards, or your link may
+    stop working.
 
 ### With a name of your own
 

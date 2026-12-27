@@ -203,8 +203,11 @@ dashboards show an error as a normal page. So:
 3. Only say it's working once somebody has seen it working.
 4. If it printed `https_note`, offer to turn on HTTPS before the link is shared:
    Chrome warns people about `http://` addresses. `https_name` is a free name this
-   server already has. Say what the new address will be, that a certificate is
-   public, with that name in it, and that anyone using the dashboard has to
+   server already has. If it isn't there, ask them to copy **Hostname** from the
+   Credentials box on the server's page in Exosphere, and check that it points
+   here with `./deploy/lib/domain.sh NAME`. Say what the new address will be, that
+   a certificate is public for good, with that name in it (point it out if the
+   name has a person's name in it), and that anyone using the dashboard has to
    reload it. After a yes:
 
     ```bash

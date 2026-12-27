@@ -77,7 +77,9 @@ Work down the form:
 
 **Name**
 :   Something you'll recognise in six months. `salmon-dashboard`, not
-    `instance-3`.
+    `instance-3`. It becomes part of your dashboard's web address if you use
+    the free `https://` name, so leave out anything private, such as somebody's
+    name.
 
 **Flavor** *(the size of the server)*
 :   Start with **`m3.small`** (2 vCPU, 6 GB RAM). This is enough for almost

@@ -2136,6 +2136,7 @@ class ManageTab(ttk.Frame):
         self._https_name = ""
         # The name Jetstream2 gave this server: None until it's been asked for.
         self._own_name: str | None = None
+        self._own_name_missing = False
         self._domain_busy = False
         self._web_address_shown = False
         self.domain_var.trace_add("write", lambda *_: self._update_domain_buttons())
@@ -2473,6 +2474,10 @@ class ManageTab(ttk.Frame):
                          + ("Press Use this name with HTTPS." if ready else
                             "Type it below and press Check.")
                          + "\n\nTo use a name of your own instead, ")
+            elif self._own_name_missing:
+                text += ("Your server has a name you can use. In Exosphere, open this "
+                         "server's page, copy Hostname under Credentials, paste it "
+                         "below and press Check.\n\nTo use a name of your own instead, ")
             else:
                 text += "To use your own domain name with HTTPS, "
             self.web_summary.set(
@@ -2490,7 +2495,13 @@ class ManageTab(ttk.Frame):
 
         def done(name, error) -> None:
             if error is not None or not name:
+                # Jetstream2 can still have an address down as the server that
+                # used it before. Exosphere shows the right name.
+                self._own_name_missing = True
+                if not self._https_name:
+                    self._apply_web_address(url)
                 return
+            self._own_name_missing = False
             self._own_name = name
             if not self._https_name and not self.domain_var.get().strip():
                 # It was found by looking up this server's address, and
@@ -2559,7 +2570,9 @@ class ManageTab(ttk.Frame):
                 "This gets a free certificate from Let's Encrypt and restarts the "
                 "web server, which takes a minute or two. Anyone using the "
                 "dashboard right now is disconnected for a moment and will need "
-                "to reload the page.\n\nIf anything goes wrong, nothing is "
+                "to reload the page.\n\nThe name goes on a public list of "
+                "certificates for good, so check that you're happy for anyone to "
+                "see it.\n\nIf anything goes wrong, nothing is "
                 "changed and the dashboard stays at its current address.",
                 "Use this name"):
             return

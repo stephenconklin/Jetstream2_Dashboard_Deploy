@@ -151,12 +151,17 @@ class Window(unittest.TestCase):
         tab, use, text = self.web_address("http://192.0.2.1/", own, typed="mine.example.org")
         self.assertEqual((tab.domain_var.get(), use), ("mine.example.org", "disabled"))
         self.assertIn(own, text)
-        # Not on Jetstream2, or already on HTTPS: nothing is offered.
+        # The server can't find its name: say where to copy it from.
         tab, use, text = self.web_address("http://192.0.2.1/")
         self.assertEqual((tab.domain_var.get(), use), ("", "disabled"))
+        self.assertIn("copy Hostname under Credentials", text)
+        # Found again, or already on HTTPS: that isn't said.
+        tab, use, text = self.web_address("http://192.0.2.1/", own)
+        self.assertNotIn("Hostname", text)
         tab, use, text = self.web_address("https://mine.example.org/", own)
         self.assertEqual((tab.domain_var.get(), use), ("mine.example.org", "disabled"))
         self.assertNotIn("Chrome", text)
+        self.assertNotIn("Hostname", text)
         self.web_address("")
 
     def test_new_address_shows_at_the_top_at_once(self):
@@ -170,8 +175,10 @@ class Window(unittest.TestCase):
             backend.deployment = lambda: backend.Deployment(
                 state="running", health="responding", project_dir="/x/y", url=f"https://{own}/")
             backend.set_domain = lambda name: ""
-            ui.ask = lambda *_: True
+            asked = []
+            ui.ask = lambda _widget, _title, text, *_: asked.append(text) or True
             tab._use_domain()
+            self.assertIn("public list", asked[0])     # it can't be undone
             self.pump(1)
             self.assertEqual(self.window.shared.live.url, f"https://{own}/")
         finally:

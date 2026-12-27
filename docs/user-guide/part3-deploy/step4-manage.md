@@ -148,8 +148,10 @@ always an empty or wrong data folder.
 ## Web address and HTTPS { #web-address }
 
 Shows your dashboard's current address, and turns on HTTPS, so Chrome doesn't
-warn people before opening it. The name Jetstream2 gave your server is already
-filled in: press **Use this name with HTTPS**. It takes a minute or two.
+warn people before opening it. The name Jetstream2 gave your server is usually
+filled in already: press **Use this name with HTTPS**. It takes a minute or two.
+If the box is empty, copy **Hostname** from the **Credentials** box on your
+instance's page in Exosphere, paste it in and press **Check** first.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab4-web-address.png"
