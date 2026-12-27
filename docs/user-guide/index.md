@@ -48,8 +48,12 @@ copy it.
     Open the web desktop, click the **Deploy My Dashboard** icon, and work
     through its four tabs. Then check on it, read its logs, and update it.
 
-    *15 minutes of clicking; the build itself takes a few minutes.* Or have
-    [an AI assistant](part3-deploy/with-an-ai-assistant.md) do it for you.
+    *15 minutes of clicking; the build itself takes a few minutes.*
+
+-   :material-robot-outline: **[Shortcut: publish with an AI assistant](part3-deploy/with-an-ai-assistant.md)**
+
+    If you use an assistant that can run commands on your computer, such as
+    Claude Code, it can do Parts 2 and 3 for you once you've done Part 1.
 
 -   :material-lifebuoy: **[Help](help/troubleshooting.md)**
 

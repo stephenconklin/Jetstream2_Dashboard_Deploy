@@ -49,6 +49,8 @@ extra_css:
   - assets/extra.css
 
 markdown_extensions:
+  - pymdownx.tasklist:
+      custom_checkbox: true
   - admonition
   - attr_list
   - md_in_html
@@ -79,6 +81,7 @@ plugins:
 nav:
   - Start here: index.md
   - Before you start: before-you-start.md
+  - "Shortcut: publish with an AI assistant": part3-deploy/with-an-ai-assistant.md
 
   - "Part 1 · Set up your server":
       - Overview: part1-instance/index.md
@@ -102,7 +105,6 @@ nav:
       - "Step 3 · Publish": part3-deploy/step3-publish.md
       - "Step 4 · Manage": part3-deploy/step4-manage.md
       - Share and update your dashboard: part3-deploy/share-your-dashboard.md
-      - Publish with an AI assistant: part3-deploy/with-an-ai-assistant.md
 
   - Help:
       - When something goes wrong: help/troubleshooting.md

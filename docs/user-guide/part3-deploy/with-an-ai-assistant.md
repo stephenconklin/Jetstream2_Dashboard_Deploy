@@ -1,12 +1,15 @@
 # Publish with an AI assistant
 
-<p class="meta-line">5 minutes of your time, plus the build. An alternative to steps 1–3.</p>
+<p class="meta-line">5 minutes of your time, plus the build. An alternative to Parts 2 and 3.</p>
 
 If you already use an AI assistant that can run commands on your computer, it
-can do Part 3 for you: check your project, copy it to your server, publish it,
-and help fix what goes wrong. You paste one message and answer its questions.
+can do Parts 2 and 3 for you: check your project, copy it to your server, publish
+it, and help fix what goes wrong. You paste one message and answer its questions.
 
-**You don't need this.** The [web desktop](open-the-desktop.md) does the same
+**You still need a server first.** Do
+[Part 1 · Set up your server](../part1-instance/index.md), then come back here.
+
+**You don't need an assistant.** The [web desktop](open-the-desktop.md) does the same
 job with buttons, and you can switch between the two whenever you like. A
 dashboard published by an assistant shows up in the application, and the other
 way round.
