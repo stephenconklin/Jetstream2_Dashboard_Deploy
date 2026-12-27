@@ -345,6 +345,8 @@ case "$FRAMEWORK:$BASE_IMAGE" in
     ;;
 esac
 
+progress_plan
+
 if [[ "$FRAMEWORK" != "r-shiny" ]]; then
   [[ "$NEEDS_REQS_FROM_UV" -eq 1 ]] && generate_requirements_from_uv
   require_file_or_fail "$PROJECT_DIR/requirements.txt" "$FRAMEWORK" \

@@ -14,6 +14,7 @@
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/proxy.sh"
 # For lookup_public_ip(), shared with bootstrap.sh's domain check.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/domain.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/progress.sh"
 
 # Temp build context created by build_image(), tracked globally so it gets
 # cleaned up however the script ends. A RETURN trap (the previous approach)
@@ -367,6 +368,7 @@ generate_renv_lock() {
     echo "No renv.lock found — generating one against $BASE_IMAGE before the build..." >&2
   fi
 
+  progress_step base
   local real_image_name="$IMAGE_NAME"
   IMAGE_NAME="${real_image_name}-deps-base"
   BUILD_TARGET="deps-base"
@@ -392,14 +394,17 @@ generate_renv_lock() {
   # the container runs as root, and a file it wrote directly would be
   # root-owned, leaving the researcher unable to edit or delete it.
   GENERATED_DIR="$(mktemp -d)"
+  BUILD_LOG="$(mktemp)"
 
+  progress_step lockfile
   if ! docker run --rm --name "$lockgen_name" \
     "${run_platform_args[@]+"${run_platform_args[@]}"}" \
     -v "$(cd "$PROJECT_DIR" && pwd):/app" \
     -v "$GENERATED_DIR:/generated" \
     -v "$TOOLING_DIR/docker/generate_lock.R:/tmp/generate_lock.R:ro" \
     "${real_image_name}-deps-base:latest" \
-    Rscript /tmp/generate_lock.R /app /generated/renv.lock "${previous_args[@]+"${previous_args[@]}"}"; then
+    Rscript /tmp/generate_lock.R /app /generated/renv.lock "${previous_args[@]+"${previous_args[@]}"}" 2>&1 | tee "$BUILD_LOG"; then
+    build_problem_lines "$BUILD_LOG" | progress_problem packages
     echo "Failed to generate renv.lock. See docs/user-guide/reference/deployment.md's 'Pinning R package" >&2
     echo "versions' section for how to resolve a compile failure (e.g. a package needing" >&2
     echo "a newer system library than $BASE_IMAGE ships) by pinning an older version by hand." >&2
@@ -407,6 +412,7 @@ generate_renv_lock() {
     echo "it with 'docker rmi ${real_image_name}-deps-base:latest' once you're done.)" >&2
     exit 1
   fi
+  rm -f "$BUILD_LOG"
   stamp_renv_lock "$GENERATED_DIR/renv.lock"
   rm -rf "$GENERATED_DIR"
   GENERATED_DIR=""
@@ -450,6 +456,7 @@ generate_requirements_from_uv() {
   # To stdout, not `-o`: the container runs as root, so a file it wrote into
   # the project would be root-owned.
   GENERATED_DIR="$(mktemp -d)"
+  progress_step lockfile
   if ! docker run --rm --name "$uvgen_name" \
     -v "$(cd "$PROJECT_DIR" && pwd):/app:ro" -w /app \
     ghcr.io/astral-sh/uv:latest \
@@ -720,6 +727,10 @@ DOCKERIGNORE
   BUILD_LOG="$(mktemp)"
   local build_log="$BUILD_LOG"
 
+  # The preflight build is all one step, already noted.
+  local track_steps=track_build_steps
+  if [[ -n "${BUILD_TARGET:-}" ]]; then track_steps="cat"; else progress_step base; fi
+
   local build_tries=3 attempt build_ok=0
   for attempt in $(seq 1 "$build_tries"); do
     if docker build \
@@ -728,7 +739,7 @@ DOCKERIGNORE
       "${target_args[@]+"${target_args[@]}"}" \
       "${platform_args[@]+"${platform_args[@]}"}" \
       -t "$IMAGE_NAME:latest" \
-      "$build_ctx" 2>&1 | tee "$build_log"; then
+      "$build_ctx" 2>&1 | tee "$build_log" >("$track_steps" >/dev/null); then
       build_ok=1
       break
     fi
@@ -753,6 +764,7 @@ DOCKERIGNORE
 
   if [[ "$build_ok" -ne 1 ]]; then
     summarize_build_failure "$build_log"
+    build_problem_lines "$build_log" | progress_problem build
     rm -f "$build_log"
     exit 1   # EXIT trap cleans up $BUILD_CTX
   fi
@@ -775,6 +787,26 @@ build_failure_is_permanent() {
     "$1"
 }
 
+# The specific complaint from pip, apt, gcc or R, if there is one.
+#
+# Note the deliberate absence of a `^` anchor: BuildKit prefixes every line
+# of build output with a step/timestamp ("6.622 error: ..."), so anchored
+# patterns match nothing at all.
+specific_build_errors() {
+  grep -iE \
+      'error in .+ setup command|metadata-generation-failed|Could not build wheels|Failed building wheel|No matching distribution|Could not find a version that satisfies|fatal error:|Unable to locate package|has no installation candidate|undefined reference to|there is no package called|Failed to install required package|failed to find source for|renv.lock asks for|installation of package .+ had non-zero exit status|configure: error:' \
+      "$1" \
+    | grep -viE 'this error originates from a subprocess|hint: See above|note: This' \
+    | tail -6 || true   # no match is an answer, not a reason to stop here
+}
+
+# The same for the desktop app: without BuildKit's "#15 6.622 " in front, and
+# without repeats (it prints a failed step's output twice). Nothing when
+# nothing specific was found, and the app then shows the log's last lines.
+build_problem_lines() {
+  specific_build_errors "$1" | sed -E 's/^(#[0-9]+ )?([0-9]+\.[0-9]+ )?//' | awk '!seen[$0]++'
+}
+
 # Pull the actual reason out of a long build log.
 #
 # Without this the last line a researcher sees is "docker build failed",
@@ -788,17 +820,8 @@ summarize_build_failure() {
   # Two tiers. First look for the specific complaint from pip, apt, gcc or R;
   # only fall back to docker's own "did not complete successfully" wrapper,
   # which names the failing RUN line but not the reason.
-  #
-  # Note the deliberate absence of a `^` anchor: BuildKit prefixes every line
-  # of build output with a step/timestamp ("6.622 error: ..."), so anchored
-  # patterns match nothing at all.
   local specific generic
-  specific="$(grep -iE \
-      'error in .+ setup command|metadata-generation-failed|Could not build wheels|Failed building wheel|No matching distribution|Could not find a version that satisfies|fatal error:|Unable to locate package|has no installation candidate|undefined reference to|there is no package called|Failed to install required package|failed to find source for|renv.lock asks for|installation of package .+ had non-zero exit status|configure: error:' \
-      "$log" \
-    | grep -viE 'this error originates from a subprocess|hint: See above|note: This' \
-    | tail -6)" || true   # no match is an answer, not a reason to stop here
-
+  specific="$(specific_build_errors "$log")"
   generic="$(grep -iE 'did not complete successfully|returned a non-zero code' "$log" | tail -2)" || true
 
   if [[ -n "$specific" ]]; then
@@ -1087,7 +1110,9 @@ run_container() {
   # >/dev/null: `docker run -d` echoes the 64-char container ID, which is
   # noise for the audience this tool is for — the useful confirmation is the
   # summary run_smoke_test() prints once the app actually responds.
-  if ! docker run -d \
+  progress_step start
+  local run_output run_ok=1
+  run_output="$(docker run -d \
     "${run_platform_args[@]+"${run_platform_args[@]}"}" \
     --name "$CONTAINER_NAME" \
     --restart unless-stopped \
@@ -1097,7 +1122,10 @@ run_container() {
     "${health_args[@]+"${health_args[@]}"}" \
     "${provenance_args[@]+"${provenance_args[@]}"}" \
     "${data_mount_args[@]+"${data_mount_args[@]}"}" \
-    "$IMAGE_NAME:latest" >/dev/null; then
+    "$IMAGE_NAME:latest" 2>&1 >/dev/null)" || run_ok=0
+  [[ -n "$run_output" ]] && printf '%s\n' "$run_output" >&2
+  if [[ "$run_ok" -eq 0 ]]; then
+    printf '%s\n' "$run_output" | progress_problem docker
     echo "Docker couldn't start the new version; its reason is above." >&2
     [[ -n "$PREVIOUS_ID" ]] && startup_failed
     exit 1
@@ -1306,6 +1334,7 @@ run_smoke_test() {
       echo "built fine; this is about what the app finds when it runs. R's error:" >&2
       echo >&2
       r_worker_error | sed 's/^/    /' >&2
+      r_worker_error | r_error_reason | progress_problem r-error
       echo >&2
       echo "A missing file (\"cannot open file\", \"does not exist\") usually means the" >&2
       echo "data isn't where the code looks: see the data step, and the code check's" >&2
@@ -1329,6 +1358,8 @@ run_smoke_test() {
       echo "It is unlikely to be a bug in the app's own logic — frameworks render those" >&2
       echo "in the browser rather than exiting. Recent container logs:" >&2
       docker logs --tail 50 "$CONTAINER_NAME" >&2
+      docker logs --tail 200 "$CONTAINER_NAME" 2>&1 | crash_reason \
+        | progress_problem "$([[ "$crashed" -eq 1 ]] && echo crash || echo no-answer)" || true
       echo >&2
       startup_failed
     fi
