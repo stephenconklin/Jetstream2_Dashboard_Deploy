@@ -61,7 +61,7 @@ def look(args) -> tuple[progress.Draft, progress.Plan, progress.Live]:
         raise backend.BackendError(f"There's no folder at {data_dir} for the data.")
     info = backend.inspect_project(
         project, framework=args.framework, base_image=args.base_image,
-        entry_file=args.main_file, data_subdir=args.data_subdir)
+        entry_file=args.main_file, data_subdir=args.data_subdir, data_dir=data_dir)
     mode = ("mount" if data_dir else "bundle" if args.data_with_app
             else progress.default_data_mode(info))
     draft = progress.Draft(
@@ -87,6 +87,21 @@ def refusal(plan: progress.Plan, live: progress.Live) -> str:
     return "" if plan.publish_ready else plan.publish_reason
 
 
+def why_not(draft: progress.Draft, plan: progress.Plan, live: progress.Live) -> str:
+    """The refusal, without sending somebody to the app's numbered steps when an
+    option here answers it."""
+    why = refusal(plan, live)
+    if why and live.known:
+        if draft.info.needs_entry_choice:
+            return "Several files could be the dashboard's main file."
+        if not draft.info.deps_ok:
+            return ("It has no requirements.txt, the list of packages it needs. Make "
+                    "one from the environment where the dashboard works.")
+        if draft.data_mode == "mount" and not draft.data_dir:
+            return "It hasn't been told where the dashboard's data is."
+    return why
+
+
 def advice_for(draft: progress.Draft, plan: progress.Plan) -> None:
     """The options that answer what's stopping it."""
     if draft.info.needs_entry_choice:
@@ -100,7 +115,7 @@ def advice_for(draft: progress.Draft, plan: progress.Plan) -> None:
 
 def cmd_check(args) -> int:
     draft, plan, live = look(args)
-    why = refusal(plan, live)
+    why = why_not(draft, plan, live)
     say("ready", "no" if why else "yes")
     if why:
         say("reason", why)
@@ -114,6 +129,10 @@ def cmd_check(args) -> int:
     data = plan.steps[progress.DATA]
     if data.level == progress.ATTENTION and not data.blocking:
         say("data_note", data.message)
+    if draft.data_dir.startswith("/media/") and backend.on_system_disk(draft.data_dir):
+        say("data_note", f"{draft.data_dir} is on the server's own disk: no storage "
+                         "volume is attached there. It works, but the data is lost if "
+                         "the server is deleted, and attaching a volume there hides it.")
     say("live_now", plan.live_line)
     if live.url and live.exists:
         say("url", live.url)
@@ -123,7 +142,7 @@ def cmd_check(args) -> int:
 
 def cmd_start(args) -> int:
     draft, plan, live = look(args)
-    why = refusal(plan, live)
+    why = why_not(draft, plan, live)
     if why:
         say("state", "refused")
         say("reason", why)
@@ -245,9 +264,9 @@ def main(argv: list[str]) -> int:
         sub.add_argument("--framework", default="",
                          choices=["", *progress.FRAMEWORK_NAMES])
         sub.add_argument("--base-image", default="")
-        if name == "start":
-            sub.add_argument("--replace", default="", metavar="NAME",
-                             help="agree to replace this other dashboard")
+        sub.add_argument("--replace", default="", metavar="NAME",
+                         help="agree to replace this other dashboard (only matters "
+                              "to start)")
     sub = commands.add_parser("wait", help="how it's going, or how it ended",
                               allow_abbrev=False)
     sub.set_defaults(run=cmd_wait)

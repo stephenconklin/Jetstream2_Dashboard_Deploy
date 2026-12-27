@@ -228,12 +228,14 @@ def inspect_project(project_dir: str | os.PathLike[str],
                     container_port: str = "",
                     base_image: str = "",
                     entry_file: str = "",
-                    data_subdir: str = "") -> ProjectInfo:
+                    data_subdir: str = "",
+                    data_dir: str = "") -> ProjectInfo:
     """Ask the shell what it would do with this project. No side effects.
 
     ``--dry-run`` is guaranteed read-only: it never starts a container,
     never writes into the project directory, and reports a missing
-    dependency file rather than failing on it.
+    dependency file rather than failing on it. With ``data_dir``, the file
+    names the code reads are looked for there too, as they'll be when it runs.
     """
     env_prefix: list[str] = []
     if framework:
@@ -246,6 +248,8 @@ def inspect_project(project_dir: str | os.PathLike[str],
         env_prefix += [f"ENTRY_FILE={entry_file}"]
     if data_subdir:
         env_prefix += [f"DATA_SUBDIR={data_subdir}"]
+    if data_dir:
+        env_prefix += [f"DATA_DIR={data_dir}"]
 
     cmd = ["env", *env_prefix, str(BUILD_AND_RUN),
            "--dry-run", "--porcelain", str(project_dir)]
@@ -813,6 +817,15 @@ def clone_repo(url: str, name: str = "") -> Path:
         raise BackendError(
             "Could not download that repository.", proc.stderr, proc.returncode)
     return dest
+
+
+def on_system_disk(path: str) -> bool:
+    """Whether a folder is on the server's own disk rather than a volume. A
+    folder in /media/volume/ with nothing attached there looks like one."""
+    try:
+        return os.stat(path).st_dev == os.stat("/").st_dev
+    except OSError:
+        return False
 
 
 def folder_is_empty(path: str) -> bool:

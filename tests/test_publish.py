@@ -91,12 +91,14 @@ class Publish(Scratch):
         code, said = self.run_it("start", self.project)
         self.assertEqual((code, said["state"]), (1, ["refused"]))
         self.assertIn("requirements.txt", said["reason"][0])
+        self.assertNotIn("step", said["reason"][0])
 
     def test_data_kept_elsewhere(self):
         self.write("app.py", "import dash\nimport pandas\napp = dash.Dash()\npandas.read_csv('data/x.csv')\n")
         code, said = self.run_it("check", self.project)
         self.assertEqual(code, 1)
         self.assertIn("--data-dir", said["advice"][0])
+        self.assertIn("hasn't been told", said["reason"][0])
         self.assertEqual(self.run_it("check", self.project, "--data-with-app")[0], 0)
         volume = self.dir / "volume"
         volume.mkdir()
@@ -104,6 +106,34 @@ class Publish(Scratch):
         (volume / "x.csv").write_text("a\n")
         self.assertEqual(self.run_it("check", self.project, "--data-dir", volume)[0], 0)
         self.assertEqual(self.run_it("check", self.project, "--data-dir", self.dir / "nowhere")[0], 1)
+
+    def test_names_are_looked_for_in_the_data_folder(self):
+        self.write("app.py", "import dash\nimport pandas\napp = dash.Dash()\npandas.read_csv('data/Counts.csv')\n")
+        volume = self.dir / "volume"
+        volume.mkdir()
+        (volume / "counts.csv").write_text("a\n")
+        code, said = self.run_it("check", self.project, "--data-dir", volume)
+        self.assertEqual((code, len(said["code_note"])), (0, 1))
+        self.assertIn("counts.csv", said["code_note"][0])
+        (volume / "counts.csv").rename(volume / "x")
+        (volume / "x").rename(volume / "Counts.csv")
+        self.assertNotIn("code_note", self.run_it("check", self.project, "--data-dir", volume)[1])
+
+    def test_volume_that_is_not_attached(self):
+        inspect = publish.look
+        def as_volume(args):
+            draft, plan, live = inspect(args)
+            draft.data_dir = "/media/volume/field"
+            return draft, plan, live
+        for on_system_disk in (True, False):
+            with mock.patch.object(publish, "look", as_volume), \
+                    mock.patch.object(backend, "on_system_disk", lambda _p: on_system_disk):
+                said = self.run_it("check", self.project)[1]
+            self.assertEqual("no storage volume" in said.get("data_note", [""])[0], on_system_disk)
+
+    def test_same_options_for_check_and_start(self):
+        self.other_is_live()
+        self.assertEqual(self.run_it("check", self.project, "--replace", "Old one")[0], 0)
 
     def test_not_a_dashboard(self):
         (self.project / "app.py").unlink()

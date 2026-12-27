@@ -189,7 +189,7 @@ class Shared:
 
     def look_at(self, widget, done, path: str, entry_file: str = "",
                 data_subdir: str = "", framework: str = "",
-                passive: bool = False) -> None:
+                data_dir: str = "", passive: bool = False) -> None:
         """Ask the shell about a project, then call ``done(info, error)``.
 
         Only the latest question is answered: a slow reply about a project
@@ -211,7 +211,7 @@ class Shared:
 
         in_background(widget, lambda: backend.inspect_project(
             path, entry_file=entry_file, data_subdir=data_subdir,
-            framework=framework), finish)
+            framework=framework, data_dir=data_dir), finish)
 
 
 def _epoch(stamp: str) -> float:
@@ -927,7 +927,9 @@ class AppTab(ttk.Frame):
         shared.look_at(self, finish, shared.project_dir,
                        entry_file=shared.entry_file,
                        data_subdir=shared.data_subdir,
-                       framework=shared.framework, passive=done is None)
+                       framework=shared.framework,
+                       data_dir=shared.data_dir if shared.data_mode == "mount" else "",
+                       passive=done is None)
 
     def _entry_picked(self, _event=None) -> None:
         chosen = self.entry_var.get()

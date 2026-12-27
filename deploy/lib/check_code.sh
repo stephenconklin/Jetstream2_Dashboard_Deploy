@@ -114,7 +114,7 @@ list_project_paths() {
     | awk -v p="$PROJECT_DIR/" 'index($0, p) == 1 { print substr($0, length(p) + 1) }' || true
   if [[ -n "${DATA_DIR:-}" && -d "$DATA_DIR" ]]; then
     local mounted="${DATA_DIR%/}"
-    find "$mounted" -print 2>/dev/null | head -n 200000 \
+    find -H "$mounted" -print 2>/dev/null | head -n 200000 \
       | awk -v p="$mounted" -v as="${DATA_SUBDIR:-data}" \
           'index($0, p) == 1 { print as substr($0, length(p) + 1) }' || true
   fi
@@ -405,10 +405,11 @@ check_project_code() {
         continue
       fi
       # Read from the data folder, which is mounted from elsewhere at run
-      # time when the project doesn't ship one — nothing to check here.
+      # time when the project doesn't ship one. Until it's been chosen
+      # (DATA_DIR) there's nothing to check the name against.
       if [[ "$has_data_dir" -eq 0 && "$name" == "$subdir"/* ]]; then
         DATA_DIR_REFS=$((DATA_DIR_REFS + 1))
-        continue
+        [[ -n "${DATA_DIR:-}" && -d "$DATA_DIR" ]] || continue
       fi
       expected=""
       [[ "$kind" == "whole" ]] && expected="$(expected_project_path "$app_base" "$name")"
@@ -433,6 +434,10 @@ check_project_code() {
         # data folder of its own, no DATA_DIR): it's most likely in the data
         # still to come, so there's nothing to check it against.
         [[ "$kind" == "piece" && "$has_data_dir" -eq 0 && -z "${DATA_DIR:-}" ]] && continue
+        if [[ "$has_data_dir" -eq 0 && "$name" == "$subdir"/* && -z "$app_base" ]]; then
+          add_code_note "$place: reads \"$name\", and there's no \"${name#"$subdir"/}\" in the data folder you chose. Check the name, or add the file to that folder."
+          continue
+        fi
         add_code_note "$place: reads \"$name\", which isn't in ${where_app}. If it's a data file, add it to the folder (or your data folder in step 2)." ;;
       elsewhere:*)
         add_code_note "$place: reads \"$name\", which isn't in ${where_app}, but there's one at \"${state#elsewhere:}\" in your project. If that's the one, write \"$(path_from_app_base "$app_base" "${state#elsewhere:}")\" instead." ;;

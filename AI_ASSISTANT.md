@@ -21,7 +21,8 @@ with a domain name. There is no login page: whoever has the link can see it.
    able to open it. Ask again if you have changed what would be published.
 3. **Ask before replacing a different dashboard.** `start` refuses until you
    name the one being replaced. Give that name only after the person has agreed
-   to lose that one.
+   to take that one offline. Its project folder stays on the server, so it can be
+   published again.
 4. **Never ask for a password, token or private key**, and never put one in a
    command, a file or the chat. If one is needed, have the person type it
    themselves on the server.
@@ -53,8 +54,9 @@ ssh -o BatchMode=yes -o ConnectTimeout=15 -o StrictHostKeyChecking=accept-new ex
 - No `deploy/publish.py`: this server's copy is older. Offer to update it with
   `git pull --ff-only` in that folder. It doesn't touch a dashboard that's live.
 
-`status` says what's on the server now. If a dashboard is already live, tell the
-person its name before you go on.
+`status` says what's on the server now. A dashboard's name is the last part of the
+project path under `Published from`. If one is already live, tell the person its
+name before you go on.
 
 Each command below is run on the server, from `~/Jetstream2_Dashboard_Deploy`.
 
@@ -63,9 +65,13 @@ Each command below is run on the server, from `~/Jetstream2_Dashboard_Deploy`.
 Find the folder that holds the dashboard's main file. Check for:
 
 - **Python: a `requirements.txt`** listing every package it imports, including
-  `dash`, `shiny` or `streamlit`. It's required. Make it from the environment
-  where the dashboard works, not from memory: `pip freeze > requirements.txt`.
-  A `uv.lock` will do instead.
+  `dash`, `shiny` or `streamlit`. It's required, though a `uv.lock` will do
+  instead. Make it from the environment where the dashboard works:
+  `pip freeze > requirements.txt`. With conda, use
+  `pip list --format=freeze > requirements.txt`, since its `pip freeze` lists
+  paths that exist only on that computer. If you can't find that environment,
+  offer a list made from the imports, without versions, and say that newer
+  versions than theirs may be installed.
 - **R: a `renv.lock`** if there is one. Without it the tool works the packages
   out, and the first publish takes about twice as long.
 - **Data**: files it reads, how big they are, and where they are. Under about
@@ -78,7 +84,10 @@ Find the folder that holds the dashboard's main file. Check for:
   published copy. `.env` is left out when publishing, so a dashboard that needs
   one won't have it. Tell the person.
 
-`check` in step 4 finds most of these for you.
+`check` in step 4 finds most of these for you. Copying the project there and
+checking it doesn't make it public, so you can do that before anything is fixed.
+Then put all your questions to the person at once: what to fix, where the data
+goes, what would be replaced, and whether to publish.
 
 ## 3. Copy it to the server
 
@@ -95,7 +104,8 @@ rsync -az --exclude .git --exclude .venv --exclude venv --exclude node_modules \
 ```
 
 Windows has no `rsync`. Make an archive, copy it, and unpack it. Don't pipe
-`tar` into `ssh`: PowerShell can damage it.
+`tar` into `ssh`: PowerShell can damage it. (On a Mac without `rsync`, use
+`COPYFILE_DISABLE=1 tar --no-xattrs …`, or it adds a `._` file beside each one.)
 
 ```powershell
 tar -czf NAME.tgz --exclude=.git --exclude=.venv --exclude=venv --exclude=node_modules --exclude=__pycache__ --exclude=.env --exclude=.Rproj.user --exclude=renv/library -C PROJECT .
@@ -110,8 +120,16 @@ once they agree.
 **Data on a storage volume:** volumes are folders in `/media/volume/`. Check with
 `df -h /media/volume/*`. If none is there, the person creates and attaches one in
 Exosphere. Copy the data into a folder on it, such as
-`/media/volume/VOLUME/NAME-data`. It isn't published with the code; the dashboard
-reads it from there.
+`/media/volume/VOLUME/NAME-data`:
+
+```bash
+rsync -az DATA/ exouser@ADDRESS:/media/volume/VOLUME/NAME-data/
+```
+
+It isn't published with the code. The dashboard sees that folder as `data/` inside
+the project, so `counts.csv` in it is read as `data/counts.csv`. If the person named only the volume, look at what's in it and
+ask which folder. If `df` shows the same disk for that folder as for `/`, no volume
+is attached there: say so, because data put there is lost with the server.
 
 ## 4. Check, then publish
 
@@ -119,7 +137,10 @@ reads it from there.
 ./deploy/publish.py check ~/dashboard-projects/NAME
 ```
 
-It changes nothing, and prints `key=value` lines. Keys can repeat.
+It changes nothing, and prints `key=value` lines. Keys can repeat. With
+`ready=no` it exits with status 1, which is an answer, not a crash. The messages
+are the desktop app's: there, "step 1" is choosing the project and its main file,
+and "step 2" is choosing the data. Here, the options below do that.
 
 | Key | What to do with it |
 |---|---|
@@ -141,7 +162,8 @@ Give the same options to `check` and `start`:
 | `--data-with-app` | It asked where the data is, and it's in the project |
 | `--replace 'Other'` | The person agreed to replace that dashboard |
 
-Once it's ready and the person has said yes:
+Once it's ready and the person has said yes (don't chain `start` onto `check`:
+read the answer first):
 
 ```bash
 ./deploy/publish.py start ~/dashboard-projects/NAME
@@ -161,9 +183,13 @@ stop` stops it.
 dashboards show an error as a normal page. So:
 
 1. Give the person the `url` and ask them to open it and try every tab, menu and
-   plot. If you can use a browser, look at it yourself first.
+   plot. If you can use a browser, look at it yourself first. A picture from
+   Chrome run with `--headless --screenshot` will do, if it's on this computer.
+   Give it several seconds, since plots appear after the page does. A page
+   fetched with `curl` won't do: it's nearly empty until a browser runs it.
 2. Then read what it printed: `./deploy/manage.sh logs 100`. For R Shiny this is
    the only place that names the real error behind "An error has occurred".
+   Its "Running as root unnecessarily" line is always there and can be ignored.
 3. Only say it's working once somebody has seen it working.
 
 **`state=failed`**: `visitors` says what people see now, `detail` has the lines
@@ -181,7 +207,9 @@ trying variations. The whole output is in the file named by `log`.
 
 **Afterwards**, if the project had no `renv.lock` (or was managed with `uv`), the
 tool made a package list in the folder on the server. Offer to copy it into the
-project on their computer, so the versions stay the same next time.
+project on their computer, so the versions stay the same next time. If you wrote a
+`requirements.txt` without versions, offer to fill in the ones now in use:
+`docker exec dashboard-app pip list --format=freeze` shows them.
 
 ## Later on
 

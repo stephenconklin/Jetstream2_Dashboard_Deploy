@@ -265,6 +265,19 @@ check -- 'app.R:2: only calls shinyApp'
 file app.R 'library(shiny)\nif (interactive()) {\n  print(1)\n} else {\n  shinyApp(ui, server)\n}\n'
 check -- '^code_notes=0$'
 
+# Data kept in a folder of its own: names are checked once it's been chosen.
+project chosen-data;     file app.py "import dash\nimport pandas as pd\napp = dash.Dash()\npd.read_csv('data/Counts.csv')\n"
+file requirements.txt 'dash\npandas\n'
+mkdir -p "$WORK/volume/sites"; : > "$WORK/volume/counts.csv"; : > "$WORK/volume/sites/a.csv"
+ln -s "$WORK/volume" "$WORK/linked-volume"
+check -- '^code_notes=0$' '^data_dir_refs=1$'
+check DATA_DIR="$WORK/volume" -- '^code_notes=1$' 'the file is called "data/counts.csv"' '^data_dir_refs=1$'
+file app.py "import dash\nimport pandas as pd\napp = dash.Dash()\npd.read_csv('data/counts.csv')\npd.read_csv('data/sites/a.csv')\n"
+check DATA_DIR="$WORK/volume" -- '^code_notes=0$'
+check DATA_DIR="$WORK/linked-volume" -- '^code_notes=0$'
+file app.py "import dash\nimport pandas as pd\napp = dash.Dash()\npd.read_csv('data/birds.csv')\n"
+check DATA_DIR="$WORK/volume" -- '^code_notes=1$' 'no "birds.csv" in the data folder you chose'
+
 # A project folder that is itself called data is still read.
 project data;            file app.R "setwd('/x')\n$SHINY"
 check -- 'calls setwd'
