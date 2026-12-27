@@ -16,10 +16,10 @@ cd ~/Jetstream2_Dashboard_Deploy
 
 | In the application | On the command line |
 |---|---|
-| Selecting a folder, and the report it prints | `./deploy/build_and_run.sh --dry-run /path/to/project` |
+| Choosing a folder, and what's reported about it | `./deploy/build_and_run.sh --dry-run /path/to/project` |
 | The same, as parseable `key=value` | `./deploy/build_and_run.sh --dry-run --porcelain /path/to/project` |
 | **Download** from a Git address | `git clone <url> ~/my-dashboard` |
-| **Unpack it** from a `.zip` | `unzip ~/my-dashboard.zip -d ~/` |
+| **Choose the .zip…** | `unzip ~/my-dashboard.zip -d ~/` |
 | Choosing the **Main file** | `ENTRY_FILE=water_quality.R ./deploy/build_and_run.sh --dry-run /path/to/project` |
 | **Not recognised?** and **Try again** | `FRAMEWORK=dash ./deploy/build_and_run.sh --dry-run /path/to/project` |
 | **Worth checking in your code** | The `Code check:` lines of the dry run |
@@ -54,7 +54,11 @@ Transfer routes are covered in
 | **Force framework** | `FRAMEWORK=dash ./deploy/build_and_run.sh …` |
 | **Base image** | `BASE_IMAGE=python:3.9-slim ./deploy/build_and_run.sh …` |
 | **App's internal port** | `CONTAINER_PORT=8080 ./deploy/build_and_run.sh …` |
-| **Stop** a running build | ++ctrl+c++ |
+| **Stop publishing** | ++ctrl+c++ |
+
+The named steps and the reason for a failure come from a small file the deploy
+writes as it goes. Set `DASHBOARD_PROGRESS_FILE=/path/to/file` to get the same
+from a terminal; [what's in it](deployment.md#following-a-deploy-from-another-program).
 
 A full deploy with everything specified:
 
@@ -79,20 +83,19 @@ tmux new -s build
 
 | In the application | On the command line |
 |---|---|
-| The headline and **Details** | `./deploy/manage.sh health` |
+| The headline and **Technical details** | `./deploy/manage.sh health` |
 | The same, as `key=value` | `./deploy/manage.sh health --porcelain` |
 | Is it up? | `./deploy/manage.sh status` |
-| **Open dashboard** | `./deploy/manage.sh url` |
+| **Open dashboard**, **Copy link** | `./deploy/manage.sh url` |
 | **Restart** / **Start** | `./deploy/manage.sh restart` |
 | **Stop** | `./deploy/manage.sh stop` |
-| **Show latest** log | `./deploy/manage.sh logs [N]` |
-| **Storage** panel | `./deploy/manage.sh disk` |
+| **What your app printed** · **Show latest** | `./deploy/manage.sh logs [N]` |
+| **Storage** | `./deploy/manage.sh disk` |
 | **Free up space** | `./deploy/manage.sh cleanup` |
-| **Web address** · **Check** | `./deploy/lib/domain.sh <name>` (read-only) |
+| **Web address and HTTPS** · **Check** | `./deploy/lib/domain.sh <name>` (read-only) |
 | **Use this name with HTTPS** | `sudo ./deploy/bootstrap.sh --set-domain <name>` |
 | **Stop using this name** | `sudo ./deploy/bootstrap.sh --clear-domain` |
-| **Save a report to send for help** | `./deploy/manage.sh report` |
-| **Publish again** | re-run `build_and_run.sh` |
+| **Save a report** | `./deploy/manage.sh report` |
 
 `status`, `health`, `disk` and `cleanup` all accept `--porcelain`.
 
@@ -121,7 +124,7 @@ docker exec -it dashboard-app bash       # a shell inside the container
 ## Host provisioning
 
 A one-time setup that the prepared image has already done. The application
-uses it for one thing: the Manage tab's Web address buttons run
+uses it for one thing: the buttons under **Web address and HTTPS** on the Manage tab run
 `--set-domain` and `--clear-domain`.
 
 ```bash

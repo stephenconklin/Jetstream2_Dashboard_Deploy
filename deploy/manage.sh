@@ -578,6 +578,19 @@ cmd_report() {
       echo "(nginx is not installed)"
     fi
     echo
+    # The one place that says why a publish failed, once the dashboard from
+    # before has been put back.
+    local last_publish f
+    # Named by date and time, so the last one is the newest.
+    last_publish=""
+    for f in "$HOME"/dashboard-deploy-logs/deploy-*.log; do
+      [[ -f "$f" ]] && last_publish="$f"
+    done
+    if [[ -n "$last_publish" ]]; then
+      echo "=== last publish from the app (end of $last_publish) ==="
+      tail -n 100 "$last_publish" 2>/dev/null || true
+      echo
+    fi
     echo "=== app log (last 200 lines) ==="
     cmd_logs 200 2>&1 || true
   } > "$out" 2>&1

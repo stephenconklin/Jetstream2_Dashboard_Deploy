@@ -105,7 +105,7 @@ The result:
 If something breaks, start with
 [When something goes wrong](help/troubleshooting.md). If that doesn't settle it,
 [Asking for help](help/troubleshooting.md#asking-for-help) says who to ask and what
-to send. The application's **Save a report to send for help** button, on its
+to send. The application's **Save a report** button, on its
 **Manage** tab, collects most of it for you.
 
 For questions about Jetstream2 itself — allocations, quotas, instances that

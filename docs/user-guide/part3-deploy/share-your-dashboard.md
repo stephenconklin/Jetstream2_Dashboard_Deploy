@@ -10,6 +10,8 @@ Your dashboard is live. This page covers what to do with it.
 http://<your-instance-ip>/
 ```
 
+**Copy link** at the top of the application copies it for you.
+
 For example `http://149.165.170.42/`, or `https://your-name/` once you've
 given it [a domain name](#can-i-get-https). Anyone, anywhere, with a browser can open
 it. No login, no VPN, no Jetstream2 account needed.
@@ -139,12 +141,13 @@ this name**.
     is attached at run time.
 
     **Data in your app folder:** update the files there, then press
-    **Publish again**. It's published with the app, so it changes when the
+    **Publish again** on tab 3. It's published with the app, so it changes when the
     app does.
 
 -   :material-code-tags: **Changed the code**
 
-    Get the new code onto the instance, then press **Publish again**.
+    Get the new code onto the instance, then press **Publish again** on
+    tab 3.
 
     **Minutes.** Much faster than the first build, because everything unchanged
     is reused.
@@ -163,7 +166,7 @@ git add -A && git commit -m "fix the site filter" && git push
 cd ~/my-dashboard && git pull
 ```
 
-Then press **Publish again** on the Manage tab. Your live dashboard keeps
+Then press **Publish again** on tab 3. Your live dashboard keeps
 serving until the new build is ready, so visitors see no gap.
 
 If you'd rather not use a terminal at all, go to tab 1 and download from the Git
@@ -195,7 +198,7 @@ Every few months:
 
 - [ ] Open it and click through it
 - [ ] Check **Storage** on the Manage tab; press **Free up space** if tight
-- [ ] Check **Restarts** in Details — a high number means it's been struggling
+- [ ] Check **Restarts** under **Technical details** — a high number means it's been struggling
 
 ### Pausing it to save your allocation
 

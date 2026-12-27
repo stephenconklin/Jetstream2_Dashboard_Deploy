@@ -270,7 +270,7 @@ and vice versa. See
 ### Where are the logs?
 
 `~/dashboard-deploy-logs/` on the instance. Every publish leaves a timestamped
-file, and **Save a report to send for help** writes its bundle there too.
+file, and **Save a report** writes its bundle there too.
 
 ### How do I update the deployment tooling itself?
 

@@ -277,6 +277,26 @@ class RunHandle:
     # Whether a window has shown how it ended.
     seen: bool = False
 
+    @property
+    def progress_path(self) -> Path:
+        """Where the deploy writes which step it's on (lib/progress.sh)."""
+        return self.exit_path.with_suffix(".progress")
+
+    def progress_text(self) -> str:
+        """What it has written so far; a line half-written is left out."""
+        try:
+            text = self.progress_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return ""
+        return text[:text.rfind("\n") + 1]
+
+    def ended(self) -> float:
+        """When it finished, or 0 if that was never recorded."""
+        try:
+            return self.exit_path.stat().st_mtime
+        except OSError:
+            return 0
+
     def reap(self) -> None:
         """Clear the zombie left behind if this run was our own child.
 
@@ -447,6 +467,7 @@ def start_deploy(project_dir: str | os.PathLike[str],
             log_path = LOG_DIR / f"deploy-{stamp}.log"
             exit_path = STATE_DIR / f"deploy-{stamp}.exit"
             log_path.touch()      # a full disk shows itself here, in words
+            env["DASHBOARD_PROGRESS_FILE"] = str(exit_path.with_suffix(".progress"))
 
             # start_new_session puts the build in its own process group, so a
             # cancel can signal the whole tree (build_and_run.sh *and* the
@@ -587,7 +608,7 @@ HEALTH_HEADLINES = {
 # `detail` names terminal commands, which is right for a terminal; it's the
 # fallback here for a verdict this table doesn't know yet.
 HEALTH_ADVICE = {
-    "docker-down": "Wait a minute, then press Refresh. If it stays like this, "
+    "docker-down": "Wait a minute, then press Check now. If it stays like this, "
                    "reboot the instance in Exosphere; a published dashboard "
                    "starts again by itself.",
     # The window fills in the folder and which of the two the button says.
@@ -596,13 +617,13 @@ HEALTH_ADVICE = {
                     "then press {button}. If the volume is already attached, "
                     "reboot the instance.",
     "crash-looping": "It starts, stops with an error, and is started again. "
-                     "Press Show latest, below, to see the error. Once it's "
-                     "fixed in your code, publish again.",
+                     "The error is under “What your app printed”, below. Once "
+                     "it's fixed in your code, publish again.",
     "app-not-responding": "It may still be starting, which takes a few minutes "
-                          "for a large app. If it stays like this, press Show "
-                          "latest, below, to see why.",
-    "app-error": "Press Show latest, below, to see the error. Once it's fixed "
-                 "in your code, publish again.",
+                          "for a large app. If it stays like this, the reason is "
+                          "probably under “What your app printed”, below.",
+    "app-error": "The error is under “What your app printed”, below. Once it's "
+                 "fixed in your code, publish again.",
     "too-busy": "It has as many visitors as it accepts at once, so new ones "
                 "are turned away until some leave. Restarting it would "
                 "disconnect everyone.",
@@ -610,7 +631,7 @@ HEALTH_ADVICE = {
                   "Exosphere, or run this in a terminal: "
                   "sudo systemctl restart nginx",
     "proxy-cannot-reach-app": "Press Restart. If that doesn't fix it, save a "
-                              "report, below, and send it for help.",
+                              "report and send it for help.",
     "unhealthy": "It may be partly stuck. If it isn't working properly, press "
                  "Restart.",
 }

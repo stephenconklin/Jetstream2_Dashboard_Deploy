@@ -55,12 +55,14 @@ check_output() {
 }
 
 check() {
-  local settings=() output
+  local settings=()
   while [[ "$1" != "--" ]]; do settings+=("$1"); shift; done
   shift
-  output="$(env "${settings[@]+"${settings[@]}"}" /bin/bash "$REPO/deploy/build_and_run.sh" \
-    --dry-run --porcelain "$PROJECT" 2>&1)"
-  check_output "$output" "$@"
+  # Through a file: on a busy Mac, bash 3.2 can lose a line written to a pipe
+  # ("echo: write error: Interrupted system call").
+  env "${settings[@]+"${settings[@]}"}" /bin/bash "$REPO/deploy/build_and_run.sh" \
+    --dry-run --porcelain "$PROJECT" > "$WORK/dry-run" 2>&1
+  check_output "$(cat "$WORK/dry-run")" "$@"
 }
 
 finish() {

@@ -8,6 +8,15 @@ replace it. This document is the shot list.
 
 ---
 
+!!! warning "Retake these for v1.6"
+
+    The application's window changed after these were taken, so they show the
+    old one: every `p3-*.png` already in the folder, and R1 and R3 of the
+    README. `p3-tab1-git.png`, `p3-tab1-zip.png` and `p3-tab1-browse.png` are
+    gone, because one picture of tab 1 now covers all three.
+
+---
+
 ## How to swap a placeholder for a real image
 
 1. Capture the shot and save it as the exact filename listed below, into
@@ -121,18 +130,15 @@ Capture these on a real instance with a real (or demo) project published.
 | 11 | `p3-webdesktop-link.png` | The instance page in Exosphere with the **Web Desktop** action highlighted |
 | 12 | `p3-desktop-icon.png` | The Ubuntu desktop with the **Deploy My Dashboard** icon, with enough surrounding desktop to be findable. Annotate the icon |
 | 13 | `p3-first-open.png` | The application freshly opened on tab 1, nothing selected |
-| 14a | `p3-live-bar.png` | The top of the window with a dashboard live and a **different** project selected: the green LIVE line, the amber "will replace it" line, the key, and the tab symbols |
+| 14a | `p3-live-bar.png` | The top of the window with a dashboard live and a **different** project selected: the green Live line, its link, the buttons, the "different project" line, and the tab symbols |
 | 14 | `p3-app-overview.png` | **Hero image.** The whole window with all four tabs visible, on tab 1 with a project selected and detection reported. This one is worth extra care — it's the first picture most readers see |
 
 ### Tab 1 · Your app
 
 | # | Filename | What must be visible |
 |---|---|---|
-| 15 | `p3-tab1-empty.png` | Tab 1 with the three radio options, nothing chosen |
-| 16 | `p3-tab1-git.png` | Git option selected, a repository URL in the Address field |
-| 17 | `p3-tab1-zip.png` | Zip option selected, a file chosen, **Unpack it** visible |
-| 18 | `p3-tab1-browse.png` | Browse option with a folder path filled in |
-| 19 | `p3-tab1-detected.png` | After a successful selection: the framework line and the **Your dashboard's main file** box. **Capture an R Shiny project** so the framework line reads `r-shiny` and matches the guide's example text |
+| 15 | `p3-tab1-empty.png` | Tab 1 with the three places a dashboard can be, nothing chosen |
+| 19 | `p3-tab1-detected.png` | A dashboard chosen: the line saying what was found, its folder, and the **Your dashboard's main file** box. **Capture an R Shiny project** so it matches the guide's examples |
 | 19a | `p3-tab1-main-file.png` | The main-file dropdown **open**, listing two candidate `.R` files. `examples/r-shiny-researcher-style` plus a copy of its main file under a second name produces this |
 | 19b | `p3-tab1-code-notes.png` | The **Worth checking in your code** box with two or three notes, e.g. a `setwd()` call and a capitalisation mismatch |
 
@@ -152,24 +158,23 @@ Capture these on a real instance with a real (or demo) project published.
 | # | Filename | What must be visible |
 |---|---|---|
 | 24a | `p3-replace-confirm.png` | The **Replace the live dashboard?** confirmation, naming both folders |
-| 25 | `p3-tab3-ready.png` | Before publishing: the readiness summary including the data mapping, Advanced collapsed, **Publish my dashboard** enabled |
+| 25 | `p3-tab3-ready.png` | Before publishing: the summary, Advanced collapsed, **Publish my dashboard** enabled |
 | 26 | `p3-tab3-advanced.png` | Advanced expanded: Force framework, App's internal port, Base image, and the hint text below |
-| 27 | `p3-tab3-building.png` | A build in progress: log scrolling, elapsed timer, **Stop** enabled. Catch it during package installation so the log looks like real work |
-| 28 | `p3-published-dialog.png` | The **Published** dialog with the URL and **Open it now**. Redact the IP |
-| 29 | `p3-failed-dialog.png` | The failure dialog naming the log directory. Force one by publishing a project with a deliberately broken `requirements.txt` |
+| 27 | `p3-tab3-building.png` | A publish in progress, on "Installing packages": two steps ticked with their times, the time so far, **Stop publishing** |
+| 28 | `p3-tab3-published.png` | After publishing: "Published. It took …", **Open dashboard**, **Copy link**, and the live bar above. Redact the IP |
+| 29 | `p3-tab3-failed.png` | A publish that didn't work, with a working dashboard still live: "Visitors still see your previous version", the lines that stopped it, **Save a report**. Force one with a package in `requirements.txt` that doesn't exist |
 
 ### Tab 4 · Manage
 
 | # | Filename | What must be visible |
 |---|---|---|
-| 30 | `p3-tab4-healthy.png` | The whole tab with a healthy dashboard: headline with URL, buttons, Details, Storage, log pane |
-| 31 | `p3-tab4-buttons.png` | Close crop of the button row |
-| 32 | `p3-tab4-details.png` | The Details panel with all eight rows populated and a `200` in **Responding** |
-| 33 | `p3-tab4-storage.png` | The Storage panel with free space, image size, reclaimable space, **Free up space**. Ideally on an instance with a few builds behind it, so the numbers are non-zero |
-| 33a | `p3-tab4-web-address.png` | The **Web address** panel after a passing **Check**: a real domain name typed in, the "points to this server" message, **Use this name with HTTPS** enabled. Needs a name pointed at the instance (DNS only, not proxied) |
-| 33b | `p3-tab4-web-address-https.png` | The same panel once HTTPS is on: "served at https://… with HTTPS", **Stop using this name** enabled |
-| 34 | `p3-tab4-logs.png` | The log pane with real R Shiny startup output |
-| 35 | `p3-tab4-report.png` | The **Report saved** dialog naming the file path |
+| 30 | `p3-tab4-healthy.png` | The whole tab with a healthy dashboard: headline, buttons, "Checked …", the four headings closed |
+| 32 | `p3-tab4-details.png` | **Technical details** open with all eight rows filled in and a `200` in **Responding** |
+| 33 | `p3-tab4-storage.png` | **Storage** open with free space, image size, reclaimable space, **Free up space**. Ideally on an instance with a few builds behind it, so the numbers are non-zero |
+| 33a | `p3-tab4-web-address.png` | **Web address and HTTPS** open after a passing **Check**: a real domain name typed in, the "points to this server" message, **Use this name with HTTPS** enabled. Needs a name pointed at the instance (DNS only, not proxied) |
+| 33b | `p3-tab4-web-address-https.png` | The same once HTTPS is on: "served at https://… with HTTPS", **Stop using this name** enabled |
+| 34 | `p3-tab4-logs.png` | **What your app printed** open with real R Shiny startup output |
+| 35 | `p3-tab4-report.png` | The **Report saved** question naming the file path |
 
 ---
 

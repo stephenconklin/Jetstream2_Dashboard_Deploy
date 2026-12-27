@@ -58,4 +58,13 @@ fi
 says exited "$gone" restart "isn't there: $gone" '^exit=1$' '!Restarted'
 [[ ! -e "$FAKE_LOG" ]] || fail "restarted with its data missing"
 says exited "$WORK/here" restart '^Restarted' '^exit=0$'
+
+# A report has the end of the newest publish, and says nothing without one.
+export HOME="$WORK/home"; mkdir -p "$HOME/dashboard-deploy-logs"
+says running "" "report $WORK/report.txt" '^exit=0$'
+check_output "$(cat "$WORK/report.txt")" 'app log' '!last publish'
+echo "an old failure" > "$HOME/dashboard-deploy-logs/deploy-20260101-090000.log"
+echo "why it failed" > "$HOME/dashboard-deploy-logs/deploy-20260102-080000.log"
+says running "" "report $WORK/report.txt" '^exit=0$'
+check_output "$(cat "$WORK/report.txt")" 'last publish .*deploy-20260102-080000' '^why it failed$' '!an old failure'
 finish

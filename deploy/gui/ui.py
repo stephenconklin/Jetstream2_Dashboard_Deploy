@@ -17,7 +17,7 @@ import time
 import tkinter as tk
 import traceback
 from dataclasses import dataclass, field
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, font as tkfont, messagebox, ttk
 
 import backend
 import progress
@@ -43,6 +43,28 @@ LEVEL_COLOURS = {
 }
 
 
+# Name -> (the named Tk font it's made from, size, weight).
+FONTS = {
+    "DashTitle": ("TkDefaultFont", 13, "bold"),
+    "DashLive": ("TkDefaultFont", 11, "bold"),
+    "DashBold": ("TkDefaultFont", 10, "bold"),
+    "DashCode": ("TkFixedFont", 10, "normal"),
+    "DashOutput": ("TkFixedFont", 9, "normal"),
+}
+_fonts: list = []        # Tk drops a font once nothing refers to it
+
+
+def _init_fonts() -> None:
+    """Make FONTS. A tuple such as ("TkFixedFont", 9) won't do: there the name
+    is taken for a family's, which it isn't, and on Linux the size, the weight
+    and the fixed width were all quietly dropped."""
+    for name, (base, size, weight) in FONTS.items():
+        made = tkfont.Font(name=name, exists=name in tkfont.names())
+        made.configure(**{**tkfont.nametofont(base).actual(),
+                          "size": size, "weight": weight})
+        _fonts.append(made)
+
+
 def _init_styles() -> None:
     """Name the few appearance variants this window uses.
 
@@ -54,13 +76,19 @@ def _init_styles() -> None:
     Deliberately does not set colours the theme already handles. Called once
     from MainWindow, which is the only funnel every widget is built through.
     """
+    _init_fonts()
     style = ttk.Style()
+    # _apply_theme's "*font" option reaches a ttk label's own -font, which
+    # beats its style's, so no style could make one bold. Leave it to the style.
+    style.master.option_add("*TLabel.font", "")
     style.configure("Muted.TLabel", foreground=MUTED_FG)
-    style.configure("Title.TLabel", font=("TkDefaultFont", 12, "bold"))
-    style.configure("Subtitle.TLabel", font=("TkDefaultFont", 11))
+    style.configure("Title.TLabel", font="DashTitle")
     for level, colour in LEVEL_COLOURS.items():
         style.configure(f"{level}.Status.TLabel", foreground=colour)
-    style.configure("Live.TLabel", font=("TkDefaultFont", 11, "bold"))
+        style.configure(f"{level}.Title.TLabel", foreground=colour,
+                        font="DashTitle")
+    style.configure("Live.TLabel", font="DashLive")
+    style.configure("Bold.TLabel", font="DashBold")
 
 
 def in_background(widget, work, done) -> None:
@@ -132,6 +160,9 @@ class Shared:
     live: progress.Live = field(
         default_factory=lambda: progress.Live(state="checking"))
     build: str = ""
+    # The folder that publish was of. What's said about it goes away once a
+    # different project is chosen.
+    build_project: str = ""
     # Every visual cue reads from this. Recomputed *before* any listener
     # runs, so no listener can see a plan that's one change out of date.
     plan: progress.Plan = field(default_factory=progress.Plan)
@@ -147,6 +178,9 @@ class Shared:
                               or self.info.reads_missing_data_dir else "bundle")
         self.data_dir_empty = (self.data_mode == "mount" and bool(self.data_dir)
                                and _folder_is_empty(self.data_dir))
+        if (self.build in ("done", "failed") and self.project_dir
+                and self.project_dir != self.build_project):
+            self.build = ""
         self.plan = progress.assess(self.draft(), self.live, self.build)
         for fn in self.listeners:
             fn()
@@ -273,6 +307,157 @@ class StatusLine(ttk.Frame):
         self.text.set(f"{step.symbol}  {step.message}")
 
 
+class Fold(ttk.Frame):
+    """A section that starts closed: one line to press, contents in ``.body``.
+
+    For what's needed occasionally. ``on_open`` is called each time it opens.
+    ``grows``: its row takes up the tab's spare height, but only while open.
+    """
+
+    def __init__(self, parent, title: str, on_open=None, grows: bool = False) -> None:
+        super().__init__(parent)
+        self._grows = grows
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(1, weight=1)
+        self.is_open = False
+        self._title = title
+        self._on_open = on_open
+        self.toggle_btn = ttk.Button(self, style="Toolbutton", command=self.toggle)
+        self.toggle_btn.grid(row=0, column=0, sticky="w")
+        self.body = ttk.Frame(self, padding=(PAD, 4, 0, PAD))
+        self.body.columnconfigure(0, weight=1)
+        self.set_title(title)
+
+    def set_title(self, title: str) -> None:
+        self._title = title
+        self.toggle_btn.configure(text=f"{'▾' if self.is_open else '▸'}  {title}")
+
+    def toggle(self) -> None:
+        self.show(not self.is_open)
+
+    def show(self, is_open: bool) -> None:
+        if is_open == self.is_open:
+            return
+        self.is_open = is_open
+        self.set_title(self._title)
+        if self._grows:
+            self.master.rowconfigure(self.grid_info()["row"], weight=int(is_open))
+        if is_open:
+            self.body.grid(row=1, column=0, sticky="nsew")
+            if self._on_open is not None:
+                self._on_open()
+        else:
+            self.body.grid_remove()
+        _refit(self)
+
+
+def _refit(widget) -> None:
+    """Tell the scrolling page around ``widget`` that it needs more room, or
+    less. A page made to fill the window has a height of its own, so Tk
+    doesn't report a change in what its contents would like."""
+    while widget is not None and not isinstance(widget, ScrollableFrame):
+        widget = widget.master
+    if widget is not None:
+        widget.after_idle(widget.refit)
+
+
+def ask(widget, title: str, text: str, yes: str, no: str = "Cancel") -> bool:
+    """A question whose buttons say what they do ("Replace it", not "Yes").
+
+    Closing the window or pressing Escape is ``no``. The buttons don't take
+    the Return key until one is reached with Tab, so nothing is agreed to by
+    a key pressed a moment too late.
+    """
+    top = widget.winfo_toplevel()
+    window = tk.Toplevel(top)
+    window.withdraw()
+    window.title(title)
+    window.transient(top)
+    window.resizable(False, False)
+    answer = [False]
+
+    def close(value: bool) -> None:
+        answer[0] = value
+        window.destroy()
+
+    frame = ttk.Frame(window, padding=2 * PAD)
+    frame.grid(sticky="nsew")
+    ttk.Label(frame, text=title, style="Title.TLabel", wraplength=460,
+              justify="left").grid(row=0, column=0, sticky="w")
+    ttk.Label(frame, text=text, wraplength=460, justify="left").grid(
+        row=1, column=0, sticky="w", pady=(PAD, 2 * PAD))
+    buttons = ttk.Frame(frame)
+    buttons.grid(row=2, column=0, sticky="e")
+    ttk.Button(buttons, text=no, command=lambda: close(False)).grid(row=0, column=0)
+    accept = ttk.Button(buttons, text=yes, style="Accent.TButton",
+                        command=lambda: close(True))
+    accept.grid(row=0, column=1, padx=(PAD, 0))
+    accept.bind("<Return>", lambda _e: close(True))
+    window.bind("<Escape>", lambda _e: close(False))
+    window.protocol("WM_DELETE_WINDOW", lambda: close(False))
+    window.update_idletasks()
+    x = top.winfo_rootx() + (top.winfo_width() - window.winfo_reqwidth()) // 2
+    y = top.winfo_rooty() + (top.winfo_height() - window.winfo_reqheight()) // 3
+    window.geometry(f"+{max(0, x)}+{max(0, y)}")
+    window.deiconify()
+    window.wait_visibility()
+    window.grab_set()
+    window.focus_set()
+    top.wait_window(window)
+    return answer[0]
+
+
+class CopyButton(ttk.Button):
+    """Copies the dashboard's address, and says so."""
+
+    def __init__(self, parent, address) -> None:
+        super().__init__(parent, text="Copy link", width=9, command=self._copy)
+        self._address = address
+
+    def _copy(self) -> None:
+        if self._address():
+            self.clipboard_clear()
+            self.clipboard_append(self._address())
+            self.configure(text="Copied")
+            self.after(2000, lambda: self.configure(text="Copy link"))
+
+
+def _fill_text(widget: tk.Text, text: str) -> None:
+    """Replace what a read-only Text shows, and go to its end."""
+    widget.configure(state="normal")
+    widget.delete("1.0", "end")
+    widget.insert("1.0", text)
+    widget.see("end")
+    widget.configure(state="disabled")
+
+
+def _save_report(tab, button) -> None:
+    """Write the diagnostic report and show where it went."""
+    def done(path, error) -> None:
+        if error is not None:
+            messagebox.showerror("That didn't work", error.full_text())
+        elif ask(tab, "Report saved",
+                 f"Saved to:\n{path}\n\nAttach this file to an email when asking "
+                 "for help. It has your dashboard's status, its recent output, how "
+                 "the last publish went, and how much space is left.",
+                 "Open the folder", "Close"):
+            backend.open_folder(str(path.parent))
+
+    _with_button(tab, button, "Saving…", backend.save_report, done)
+
+
+def _with_button(tab, button, busy_text: str, work, done) -> None:
+    """Run something slow for a button, which says so until it's done."""
+    text = button.cget("text")
+    button.configure(state="disabled", text=busy_text)
+
+    def finish(result, error) -> None:
+        button.configure(state="normal", text=text)
+        done(result, error)
+
+    in_background(tab, work, finish)
+
+
 def _set_subtree_enabled(widget, enabled: bool) -> None:
     """Grey out (or restore) everything inside a frame.
 
@@ -318,7 +503,7 @@ def _selectable_text(parent, content: str, height: int = 2) -> tk.Text:
     loses clipboard ownership when the app exits, so a copy button alone
     isn't dependable. Selectable text always works.
     """
-    widget = tk.Text(parent, height=height, wrap="word", font=("TkFixedFont", 10),
+    widget = tk.Text(parent, height=height, wrap="word", font="DashCode",
                      relief="solid", borderwidth=1)
     widget.insert("1.0", content)
     widget.configure(state="disabled")
@@ -381,6 +566,11 @@ class ScrollableFrame(ttk.Frame):
         self._canvas.itemconfigure(self._window, width=event.width)
         self._viewport_height = event.height
         self._fit_height()
+
+    def refit(self) -> None:
+        if self.winfo_exists():
+            self.update_idletasks()
+            self._fit_height()
 
     def _fit_height(self) -> None:
         # The body's *requested* height is what its contents need; giving it
@@ -449,33 +639,61 @@ class AppTab(ttk.Frame):
         body = self._scroll.body
         body.columnconfigure(0, weight=1)
 
-        ttk.Label(body, text="Where is your dashboard's code?",
+        # -- choosing a project, while there isn't one (or it's being changed)
+        self.start = start = ttk.Frame(body)
+        start.columnconfigure(0, weight=1)
+        ttk.Label(start, text="Put your dashboard on the web",
                   style="Title.TLabel").grid(row=0, column=0, sticky="w")
+        WrapLabel(start, wraplength=620, justify="left",
+                  text="Choose your app, check its data, and publish. You'll get a "
+                       "link to share. Nothing is public until step 3.").grid(
+            row=1, column=0, sticky="w", pady=(4, PAD))
+        ttk.Label(start, text="Where is your dashboard now?",
+                  style="Bold.TLabel").grid(row=2, column=0, sticky="w")
 
-        self.choice = tk.StringVar(value="browse")
-        self.box = box = ttk.Frame(body)
-        box.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
-        box.columnconfigure(0, weight=1)
-
-        for i, (key, label) in enumerate([
-            ("browse", "It's already on this server"),
-            ("git", "Download it from GitHub (or another Git address)"),
-            ("zip", "I have a .zip file"),
-        ]):
-            ttk.Radiobutton(box, text=label, value=key, variable=self.choice,
-                            command=self._switch).grid(row=i, column=0, sticky="w")
-
-        self.panel = ttk.Frame(body)
-        self.panel.grid(row=2, column=0, sticky="ew", pady=(PAD, 0))
-        self.panel.columnconfigure(1, weight=1)
-
-        self.path_var = tk.StringVar()
         self.git_var = tk.StringVar()
-        self.zip_var = tk.StringVar()
+        own = self._place(3, "On my own computer",
+                          "Zip its folder there, drag the .zip onto this desktop, wait "
+                          "for it to arrive, then choose it here.")
+        ttk.Button(own, text="Choose the .zip…", command=self._pick_zip).grid(
+            row=2, column=0, sticky="w", pady=(6, 0))
+        git = self._place(4, "On GitHub",
+                          "Paste its address, such as "
+                          "https://github.com/your-lab/your-dashboard, and it's "
+                          "downloaded for you.")
+        row = ttk.Frame(git)
+        row.grid(row=2, column=0, sticky="ew", pady=(6, 0))
+        row.columnconfigure(0, weight=1)
+        address = ttk.Entry(row, textvariable=self.git_var)
+        address.grid(row=0, column=0, sticky="ew")
+        address.bind("<Return>", lambda _e: self._clone())
+        ttk.Button(row, text="Download", command=self._clone).grid(
+            row=0, column=1, padx=(PAD, 0))
+        here = self._place(5, "Already on this server", "Choose the folder it's in.")
+        ttk.Button(here, text="Choose its folder…", command=self._browse).grid(
+            row=2, column=0, sticky="w", pady=(6, 0))
+
+        # -- the project chosen
+        self.chosen = chosen = ttk.Frame(body)
+        chosen.columnconfigure(0, weight=1)
+        self.path_var = tk.StringVar()
+        self.chosen_text = tk.StringVar()
+        ttk.Label(chosen, textvariable=self.chosen_text, wraplength=460,
+                  justify="left").grid(row=0, column=0, sticky="w")
+        self.change_btn = ttk.Button(chosen, command=self._toggle_choosing)
+        self.change_btn.grid(row=0, column=1, sticky="e")
+        self._choosing = False
+
         self.result = tk.StringVar(value="")
 
-        WrapLabel(body, textvariable=self.result, wraplength=620,
-                  justify="left").grid(row=3, column=0, sticky="w", pady=(PAD, 0))
+        result = WrapLabel(body, textvariable=self.result, wraplength=620, justify="left")
+
+        def show_result(*_) -> None:
+            if self.result.get():
+                result.grid(row=3, column=0, sticky="w", pady=(PAD, 0))
+            else:
+                result.grid_remove()
+        self.result.trace_add("write", show_result)
 
         # -- which file is the app. Researchers name their main file after
         # their project, not app.R, and a folder often holds several
@@ -509,7 +727,7 @@ class AppTab(ttk.Frame):
                        "dashboard shows an error, start here.",
                   wraplength=640, justify="left").grid(row=0, column=0, sticky="w")
         self.notes_text = tk.Text(self.notes_box, height=6, wrap="word",
-                                  state="disabled", font=("TkFixedFont", 10))
+                                  state="disabled", font="TkDefaultFont")
         self.notes_text.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
 
         # -- when detection comes up empty. The same setting is under Advanced
@@ -530,58 +748,55 @@ class AppTab(ttk.Frame):
                    command=self._try_kind).grid(row=1, column=1, padx=PAD,
                                                 pady=(PAD, 0))
         self._failed = ("", "")
-        self._switch()
+        self._show_source()
 
-    def _clear_panel(self) -> None:
-        for child in self.panel.winfo_children():
-            child.destroy()
+    def _place(self, row: int, title: str, text: str) -> ttk.Frame:
+        """One of the places a dashboard can be now."""
+        box = ttk.Frame(self.start, style="Card.TFrame", padding=PAD)
+        box.grid(row=row, column=0, sticky="ew", pady=(PAD, 0))
+        box.columnconfigure(0, weight=1)
+        ttk.Label(box, text=title, style="Bold.TLabel").grid(row=0, column=0, sticky="w")
+        WrapLabel(box, text=text, wraplength=600, justify="left").grid(
+            row=1, column=0, sticky="w")
+        return box
 
-    def _switch(self) -> None:
-        self._clear_panel()
-        mode = self.choice.get()
-        if mode == "browse":
-            ttk.Label(self.panel, text="Folder:").grid(row=0, column=0, sticky="w")
-            ttk.Entry(self.panel, textvariable=self.path_var).grid(
-                row=0, column=1, sticky="ew", padx=PAD)
-            ttk.Button(self.panel, text="Browse…", command=self._browse).grid(
-                row=0, column=2)
-            ttk.Button(self.panel, text="Use this folder",
-                       command=lambda: self._adopt(self.path_var.get())).grid(
-                row=1, column=1, sticky="w", padx=PAD, pady=(PAD, 0))
-        elif mode == "git":
-            ttk.Label(self.panel, text="Address:").grid(row=0, column=0, sticky="w")
-            ttk.Entry(self.panel, textvariable=self.git_var).grid(
-                row=0, column=1, sticky="ew", padx=PAD)
-            ttk.Button(self.panel, text="Download", command=self._clone).grid(
-                row=0, column=2)
-            ttk.Label(self.panel,
-                      text="Example:  https://github.com/your-lab/your-dashboard",
-                      style="Muted.TLabel").grid(row=1, column=1, sticky="w", padx=PAD)
+    def _show_source(self) -> None:
+        """The three places to choose from, or the project already chosen."""
+        path = self.shared.project_dir
+        if path:
+            self.chosen_text.set(f"Your dashboard's folder:\n{path}")
+            self.change_btn.configure(text="Keep this one" if self._choosing
+                                      else "Use a different dashboard…")
+            self.chosen.grid(row=0, column=0, sticky="ew", pady=(0, PAD))
         else:
-            ttk.Label(self.panel, text="Zip file:").grid(row=0, column=0, sticky="w")
-            ttk.Entry(self.panel, textvariable=self.zip_var).grid(
-                row=0, column=1, sticky="ew", padx=PAD)
-            ttk.Button(self.panel, text="Choose…", command=self._pick_zip).grid(
-                row=0, column=2)
-            ttk.Button(self.panel, text="Unpack it", command=self._unzip).grid(
-                row=1, column=1, sticky="w", padx=PAD, pady=(PAD, 0))
+            self.chosen.grid_remove()
+        if self._choosing or not path:
+            self.start.grid(row=1, column=0, sticky="ew")
+        else:
+            self.start.grid_remove()
+
+    def _toggle_choosing(self) -> None:
+        self._choosing = not self._choosing
+        self._show_source()
 
     def _browse(self) -> None:
         chosen = filedialog.askdirectory(title="Select your dashboard folder")
         if chosen:
-            self.path_var.set(chosen)
             self._adopt(chosen)
 
     def _pick_zip(self) -> None:
-        chosen = filedialog.askopenfilename(title="Select a .zip file",
-                                            filetypes=[("Zip archives", "*.zip")])
+        # Where files dragged onto the web desktop arrive.
+        chosen = filedialog.askopenfilename(
+            title="Select the .zip of your dashboard",
+            initialdir=transfer.drag_and_drop_landing(),
+            filetypes=[("Zip archives", "*.zip *.ZIP")])
         if chosen:
-            self.zip_var.set(chosen)
+            self._unzip(chosen)
 
     def _working(self, text: str) -> None:
         """Say what's under way and grey out this tab's controls, or "" to
         give them back."""
-        for frame in (self.box, self.panel, self.entry_box, self.kind_box):
+        for frame in (self.start, self.chosen, self.entry_box, self.kind_box):
             _set_subtree_enabled(frame, not text)
         self.result.set(text)
 
@@ -591,8 +806,7 @@ class AppTab(ttk.Frame):
         in_background(self, lambda: backend.clone_repo(url),
                       self._fetched("Could not download"))
 
-    def _unzip(self) -> None:
-        path = self.zip_var.get()
+    def _unzip(self, path: str) -> None:
         self._working("Unpacking…")
         in_background(self, lambda: backend.extract_zip(path),
                       self._fetched("Could not unpack"))
@@ -669,6 +883,7 @@ class AppTab(ttk.Frame):
         shared.framework = ""
         shared.info = None
         shared.changed()
+        self._show_source()
         self.entry_box.grid_remove()
         self.notes_box.grid_remove()
         # Detection found nothing it recognised, but the folder does hold
@@ -679,11 +894,11 @@ class AppTab(ttk.Frame):
         else:
             self.kind_box.grid_remove()
         if has_code and not entry_file:
-            if messagebox.askyesno(
-                    "Which file is your dashboard?",
-                    error.full_text() + "\n\nIf you know which file starts "
-                    "your dashboard — the one you open and run in RStudio, "
-                    "say — you can choose it yourself.\n\nChoose it now?"):
+            if ask(self, "Which file is your dashboard?",
+                   error.full_text() + "\n\nIf you know which file starts "
+                   "your dashboard (the one you open and run in RStudio, "
+                   "say), you can choose it yourself.",
+                   "Choose the file…", "Not now"):
                 self._choose_entry(path, framework)
             return
         messagebox.showerror("This doesn't look like a dashboard yet",
@@ -856,6 +1071,8 @@ class AppTab(ttk.Frame):
         self.shared.project_dir = path
         self.shared.info = info
         self.shared.changed()
+        self._choosing = False
+        self._show_source()
         self.kind_box.grid_remove()
         self._show_entry(info)
         self._show_notes(info)
@@ -910,10 +1127,6 @@ class DataTab(ttk.Frame):
                                       wraplength=620, justify="left")
 
         # -- option 2: everything from here down only applies to a mount.
-        self.mount_caption = WrapLabel(
-            body, style="Muted.TLabel", wraplength=620, justify="left",
-            text="The settings below are only for the second option — data in "
-                 "a separate folder on this server.")
         self.mount_frame = mf = ttk.Frame(body)
         mf.columnconfigure(0, weight=1)
 
@@ -960,7 +1173,7 @@ class DataTab(ttk.Frame):
 
         self.mapping = tk.StringVar()
         ttk.Label(dest_box, textvariable=self.mapping, style="Muted.TLabel",
-                  font=("TkFixedFont", 10)).grid(row=2, column=0, sticky="w",
+                  font="DashCode").grid(row=2, column=0, sticky="w",
                                                  pady=(PAD, 0))
 
         # Reboot persistence. Presented as its own optional step rather than
@@ -1001,7 +1214,7 @@ class DataTab(ttk.Frame):
                                      command=self._verify)
         self.verify_btn.grid(row=0, column=0, sticky="w")
         self.verify_out = tk.Text(check_box, height=6, wrap="none",
-                                  state="disabled", font=("TkFixedFont", 10))
+                                  state="disabled", font="DashCode")
         self.verify_out.grid(row=1, column=0, sticky="nsew", pady=(PAD, 0))
 
         self._refresh_header()
@@ -1025,7 +1238,6 @@ class DataTab(ttk.Frame):
         if info is None:
             self.header.set("Choose your dashboard in step 1 first.")
             self.bundle_panel.grid_remove()
-            self.mount_caption.grid_remove()
             self.mount_frame.grid_remove()
             self._update_mapping()
             return
@@ -1041,25 +1253,14 @@ class DataTab(ttk.Frame):
             "Choose where they are, below. If it doesn't read any data files, "
             "leave this as it is and go on to step 3.")
 
-        # The volume controls stay on screen either way and are greyed out
-        # rather than hidden under the first option: researchers can see the
-        # second option exists and what it involves, and the layout doesn't
-        # jump when they switch.
-        bundling = self.shared.data_mode == "bundle"
-        if bundling:
+        if self.shared.data_mode == "bundle":
             self.bundle_panel.grid(row=2, column=0, sticky="ew", pady=(PAD, 0))
             self.bundle_text.set(self._bundle_summary(info))
-            self.mount_caption.grid(row=3, column=0, sticky="w", pady=(PAD, 0))
+            self.mount_frame.grid_remove()
         else:
             self.bundle_panel.grid_remove()
-            self.mount_caption.grid_remove()
-        self.mount_frame.grid(row=4, column=0, sticky="ew")
-        self._apply_mode_enabled()
+            self.mount_frame.grid(row=4, column=0, sticky="ew")
         self._update_mapping()
-
-    def _apply_mode_enabled(self) -> None:
-        _set_subtree_enabled(self.mount_frame,
-                             self.shared.data_mode == "mount")
 
     def _bundle_summary(self, info: backend.ProjectInfo) -> str:
         size = volumes._human(info.app_kb * 1024)
@@ -1228,16 +1429,16 @@ class DataTab(ttk.Frame):
         if loc is None:
             return
         preview = backend.fstab_preview(loc.uuid, loc.path, loc.fstype)
-        if not messagebox.askyesno(
-                "Make this permanent?",
-                "This adds one line to the system's /etc/fstab so the volume "
-                "reconnects automatically at every boot:\n\n"
-                f"{preview}\n\n"
-                "It includes 'nofail', which means the instance will still "
-                "start normally even if this volume is ever removed. The "
-                "current file is backed up first, and the change is undone "
-                "automatically if it doesn't validate.\n\n"
-                "You may be asked for an administrator password. Continue?"):
+        if not ask(self, "Make this permanent?",
+                   "This adds one line to the system's /etc/fstab so the volume "
+                   "reconnects automatically at every boot:\n\n"
+                   f"{preview}\n\n"
+                   "It includes 'nofail', which means the instance will still "
+                   "start normally even if this volume is ever removed. The "
+                   "current file is backed up first, and the change is undone "
+                   "automatically if it doesn't validate.\n\n"
+                   "You may be asked for an administrator password.",
+                   "Make it permanent"):
             return
         self.persist_btn.state(["disabled"])
 
@@ -1312,8 +1513,6 @@ class DataTab(ttk.Frame):
             ttk.Button(link_row, text="Open that folder",
                        command=lambda f=route.folder: backend.open_folder(f)).grid(
                 row=0, column=len(route.links), padx=(0, PAD))
-        # Rebuilt widgets start enabled; keep them in step with the mode.
-        self._apply_mode_enabled()
 
     def _verify(self) -> None:
         target = self.shared.data_dir
@@ -1325,7 +1524,7 @@ class DataTab(ttk.Frame):
         self.verify_btn.state(["disabled"])
 
         def done(summary, error) -> None:
-            self._apply_mode_enabled()
+            self.verify_btn.state(["!disabled"])
             self._set_verify(summary if error is None else error.full_text())
             self.shared.changed()      # it may have stopped being empty
 
@@ -1342,11 +1541,16 @@ class DataTab(ttk.Frame):
 # Tab 3 — publish
 # --------------------------------------------------------------------------
 class DeployTab(ttk.Frame):
+    """What publishing will do, then how it's going, then how it went.
+
+    One of four views: "form", "building", "done" or "failed". The full output
+    is always one press away, and never the only place something is said.
+    """
+
     # Exit statuses that mean "told to stop" rather than "went wrong":
     # 128 plus the signal, for Ctrl-C, SIGKILL and SIGTERM.
-    # build_and_run.sh's way of saying the previous dashboard is back.
-    PUT_BACK_CODE = 3
     STOP_CODES = (130, runner.KILLED_EXIT_CODE, 143)
+    MAX_STEPS = 5
 
     def __init__(self, parent, shared: Shared, app_tab: AppTab) -> None:
         super().__init__(parent, padding=PAD)
@@ -1354,68 +1558,40 @@ class DeployTab(ttk.Frame):
         self.app_tab = app_tab
         self.shared.listeners.append(self._refresh)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(3, weight=1)
 
+        self.handle: backend.RunHandle | None = None
+        self.tailer: runner.LogTailer | None = None
+        self._tick_id: str | None = None
+        self.on_deployed = lambda: None
+        self.on_finished = lambda: None
+        # Between pressing Stop and the build having stopped.
+        self._stopping = False
+        # The publish the views below describe, and how it ended.
+        self._run = progress.Run()
+        self._code: int | None = None
+        self._cut_off = False
+        self._took = 0.0
+        self._failure_shown: progress.Failure | None = None
+        self.view = "form"
+
+        # -- before: what pressing the button will do
+        self.form = ttk.Frame(self)
+        self.form.columnconfigure(0, weight=1)
         self.summary = tk.StringVar()
-        WrapLabel(self, textvariable=self.summary, wraplength=620,
+        WrapLabel(self.form, textvariable=self.summary, wraplength=620,
                   justify="left").grid(row=0, column=0, sticky="w")
+        self.note = tk.StringVar()
+        self.note_label = WrapLabel(self.form, textvariable=self.note,
+                                    wraplength=620, justify="left",
+                                    style="attention.Status.TLabel")
 
-        # Collapsed by default: almost nobody needs these, and three empty
-        # fields above the publish button read as three things to fill in.
-        # The header says when any are set, so a value can't sit unseen in a
-        # closed section and quietly change the next build.
-        adv_box = ttk.Frame(self)
-        adv_box.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
-        adv_box.columnconfigure(0, weight=1)
-        self.adv_toggle = ttk.Button(adv_box, style="Toolbutton",
-                                     command=self._toggle_advanced)
-        self.adv_toggle.grid(row=0, column=0, sticky="w")
-        adv = ttk.LabelFrame(adv_box, padding=PAD)
-        adv.grid(row=1, column=0, sticky="ew")
-        adv.grid_remove()
-        self.adv = adv
-        self._adv_open = False
-        self.framework_var = tk.StringVar()
-        self.port_var = tk.StringVar()
-        ttk.Label(adv, text="Force framework:").grid(row=0, column=0, sticky="w")
-        combo = ttk.Combobox(adv, textvariable=self.framework_var, width=16,
-                             values=["", *progress.FRAMEWORK_NAMES],
-                             state="readonly")
-        combo.grid(row=0, column=1, padx=PAD)
-        combo.bind("<<ComboboxSelected>>",
-                   lambda _e: self.app_tab.set_framework(self.framework_var.get()))
-        ttk.Label(adv, text="App's internal port:").grid(row=0, column=2, sticky="w")
-        ttk.Entry(adv, textvariable=self.port_var, width=8).grid(row=0, column=3, padx=PAD)
+        self._build_progress()
+        self._build_done()
+        self._build_failed()
+        self._build_advanced()
 
-        # The escape hatch for old projects. A requirements.txt pinning a
-        # package released years ago often cannot build against a current
-        # Python at all, but installs from a prebuilt wheel on the Python it
-        # was written for — so choosing an older base image is frequently the
-        # difference between "won't build" and "works first time". Editable
-        # rather than a fixed list, since R projects need rocker/* values.
-        self.base_image_var = tk.StringVar()
-        self._overrides_project = None
-        ttk.Label(adv, text="Base image:").grid(row=1, column=0, sticky="w",
-                                                pady=(PAD, 0))
-        ttk.Combobox(adv, textvariable=self.base_image_var, width=28,
-                     values=["", "python:3.11-slim", "python:3.10-slim",
-                             "python:3.9-slim", "python:3.8-slim",
-                             "python:3.7-slim", "rocker/r-ver:4.4.1",
-                             "rocker/geospatial:4.4.1"]).grid(
-            row=1, column=1, columnspan=2, sticky="w", padx=PAD, pady=(PAD, 0))
-        ttk.Label(adv,
-                  text="Leave blank unless a dependency won't build — an older "
-                       "Python often fixes an old project.",
-                  style="Muted.TLabel", wraplength=560).grid(
-            row=2, column=0, columnspan=4, sticky="w", pady=(4, 0))
-        for var in (self.framework_var, self.port_var, self.base_image_var):
-            var.trace_add("write", lambda *_: self._label_advanced())
-        self._label_advanced()
-
-        actions = ttk.Frame(self)
-        actions.grid(row=2, column=0, sticky="ew", pady=(PAD, 0))
-        # The one primary action in the whole window, so it gets the theme's
-        # accent treatment. Every other button here is secondary by design.
+        self.actions = actions = ttk.Frame(self)
+        actions.grid(row=3, column=0, sticky="ew", pady=(PAD, 0))
         # Its wording says what pressing it will do — publish, update, or
         # replace a different dashboard — and comes from the shared plan.
         self.deploy_label = tk.StringVar(value="Publish my dashboard")
@@ -1423,52 +1599,156 @@ class DeployTab(ttk.Frame):
                                      command=self._deploy, state="disabled",
                                      style="Accent.TButton")
         self.deploy_btn.grid(row=0, column=0)
-        self.cancel_btn = ttk.Button(actions, text="Stop", command=self._cancel,
-                                     state="disabled")
-        self.cancel_btn.grid(row=0, column=1, padx=PAD)
-        self.elapsed = ttk.Label(actions, text="")
-        self.elapsed.grid(row=0, column=2, padx=PAD)
+        self.report_btn = ttk.Button(actions, text="Save a report",
+                                     command=lambda: _save_report(self, self.report_btn))
         # Why the button is greyed, right beside it. A disabled button with
         # no reason is the most confusing thing a window can show.
         self.reason = tk.StringVar(value="")
         ttk.Label(actions, textvariable=self.reason, style="Muted.TLabel",
-                  wraplength=420, justify="left").grid(row=0, column=3, sticky="w")
+                  wraplength=420, justify="left").grid(row=0, column=2, sticky="w",
+                                                       padx=(PAD, 0))
+        # Said before the button is pressed, not after: someone may have
+        # unpublished data in there.
+        self.who_sees = WrapLabel(
+            self, style="Muted.TLabel", wraplength=620, justify="left",
+            text="Once it's published, anyone with the link can open it. There is "
+                 "no password.")
 
-        log_box = ttk.LabelFrame(self, text="Progress", padding=PAD)
-        log_box.grid(row=3, column=0, sticky="nsew", pady=(PAD, 0))
-        log_box.columnconfigure(0, weight=1)
-        log_box.rowconfigure(0, weight=1)
-        self.log = tk.Text(log_box, height=14, wrap="none", state="disabled",
-                           font=("TkFixedFont", 9))
+        self.output = Fold(self, "Show the full output", grows=True,
+                           on_open=lambda: self.log.see("end"))
+        self.output.grid(row=5, column=0, sticky="nsew", pady=(PAD, 0))
+        self.output.body.rowconfigure(0, weight=1)
+        self.log = tk.Text(self.output.body, height=14, wrap="none", state="disabled",
+                           font="DashOutput")
         self.log.grid(row=0, column=0, sticky="nsew")
-        bar = ttk.Scrollbar(log_box, orient="vertical", command=self.log.yview)
+        bar = ttk.Scrollbar(self.output.body, orient="vertical", command=self.log.yview)
         bar.grid(row=0, column=1, sticky="ns")
         self.log.configure(yscrollcommand=bar.set)
 
-        self.handle: backend.RunHandle | None = None
-        self.tailer: runner.LogTailer | None = None
-        self._tick_id: str | None = None
-        self.on_deployed = lambda: None
-        # Between pressing Stop and the build having stopped.
-        self._stopping = False
-
         self._refresh()
 
-    def _toggle_advanced(self) -> None:
-        self._adv_open = not self._adv_open
-        if self._adv_open:
-            self.adv.grid()
-        else:
-            self.adv.grid_remove()
+    # -- the four views ---------------------------------------------------
+    def _build_progress(self) -> None:
+        """While publishing: the steps, and how long each has taken."""
+        self.building = box = ttk.Frame(self)
+        box.columnconfigure(0, weight=1)
+        self.build_title = tk.StringVar()
+        ttk.Label(box, textvariable=self.build_title,
+                  style="working.Title.TLabel").grid(row=0, column=0, sticky="w")
+        self.elapsed = tk.StringVar()
+        WrapLabel(box, textvariable=self.elapsed, wraplength=620,
+                  justify="left").grid(row=1, column=0, sticky="w", pady=(4, 0))
+        self.bar = ttk.Progressbar(box, maximum=1.0)
+        self.bar.grid(row=2, column=0, sticky="ew", pady=PAD)
+        steps = ttk.Frame(box)
+        steps.grid(row=3, column=0, sticky="w")
+        self.step_labels = []
+        for i in range(self.MAX_STEPS):
+            text, took = ttk.Label(steps), ttk.Label(steps, style="Muted.TLabel")
+            text.grid(row=i, column=0, sticky="w", pady=2)
+            took.grid(row=i, column=1, sticky="e", padx=(2 * PAD, 0))
+            self.step_labels.append((text, took))
+        WrapLabel(box, wraplength=620, justify="left", style="Muted.TLabel",
+                  text="The first publish of a project is the slowest. You can close "
+                       "this window: publishing carries on, and shows here when you "
+                       "come back.").grid(row=4, column=0, sticky="w", pady=PAD)
+        self.cancel_btn = ttk.Button(box, text="Stop publishing", command=self._cancel)
+        self.cancel_btn.grid(row=5, column=0, sticky="w")
+
+    def _build_done(self) -> None:
+        self.done = box = ttk.Frame(self)
+        box.columnconfigure(0, weight=1)
+        self.done_title = tk.StringVar()
+        ttk.Label(box, textvariable=self.done_title,
+                  style="done.Title.TLabel").grid(row=0, column=0, sticky="w")
+        # Not "success": run_smoke_test only proves the app answered. Shiny
+        # and Streamlit show script errors in the browser and still return
+        # 200, so looking at it is the only real check.
+        WrapLabel(box, wraplength=620, justify="left",
+                  text="Now look at it. This app can tell that your dashboard "
+                       "answers, not that it's showing the right thing.").grid(
+            row=1, column=0, sticky="w", pady=PAD)
+        row = ttk.Frame(box)
+        row.grid(row=2, column=0, sticky="w")
+        self.done_open = ttk.Button(row, text="Open dashboard", style="Accent.TButton",
+                                    command=lambda: self._open_live())
+        self.done_open.grid(row=0, column=0)
+        self.done_copy = CopyButton(row, lambda: self.shared.plan.live_address)
+        self.done_copy.grid(row=0, column=1, padx=PAD)
+        WrapLabel(box, wraplength=620, justify="left",
+                  text="Changed your code or data? Publish again. The live one stays "
+                       "up while the new one is built.").grid(
+            row=3, column=0, sticky="w", pady=(2 * PAD, 0))
+
+    def _build_failed(self) -> None:
+        self.failed = box = ttk.Frame(self)
+        box.columnconfigure(0, weight=1)
+        self.fail_title, self.fail_effect = tk.StringVar(), tk.StringVar()
+        self.fail_caption, self.fail_advice = tk.StringVar(), tk.StringVar()
+        ttk.Label(box, textvariable=self.fail_title, wraplength=620, justify="left",
+                  style="failed.Title.TLabel").grid(row=0, column=0, sticky="w")
+        WrapLabel(box, textvariable=self.fail_effect, wraplength=620,
+                  justify="left").grid(row=1, column=0, sticky="w", pady=(4, PAD))
+        WrapLabel(box, textvariable=self.fail_caption, wraplength=620, justify="left",
+                  style="Bold.TLabel").grid(row=2, column=0, sticky="w")
+        self.fail_text = tk.Text(box, height=4, wrap="word", state="disabled",
+                                 font="DashCode", relief="solid",
+                                 borderwidth=1, padx=6, pady=4)
+        self.fail_text.grid(row=3, column=0, sticky="ew", pady=(4, PAD))
+        WrapLabel(box, textvariable=self.fail_advice, wraplength=620,
+                  justify="left").grid(row=4, column=0, sticky="w")
+
+    def _build_advanced(self) -> None:
+        # Closed by default: almost nobody needs these, and three empty
+        # fields above the publish button read as three things to fill in.
+        # The title says when any are set, so a value can't sit unseen in a
+        # closed section and quietly change the next build.
+        self.advanced = Fold(self, "")
+        adv = self.advanced.body
+        self.framework_var = tk.StringVar()
+        self.port_var = tk.StringVar()
+        self.base_image_var = tk.StringVar()
+        self._overrides_project = None
+        grid = ttk.Frame(adv)
+        grid.grid(row=0, column=0, sticky="w")
+        ttk.Label(grid, text="Force framework:").grid(row=0, column=0, sticky="w")
+        combo = ttk.Combobox(grid, textvariable=self.framework_var, width=16,
+                             values=["", *progress.FRAMEWORK_NAMES],
+                             state="readonly")
+        combo.grid(row=0, column=1, padx=PAD)
+        combo.bind("<<ComboboxSelected>>",
+                   lambda _e: self.app_tab.set_framework(self.framework_var.get()))
+        ttk.Label(grid, text="App's internal port:").grid(row=0, column=2, sticky="w")
+        ttk.Entry(grid, textvariable=self.port_var, width=8).grid(row=0, column=3, padx=PAD)
+
+        # The escape hatch for old projects. A requirements.txt pinning a
+        # package released years ago often cannot build against a current
+        # Python at all, but installs from a prebuilt wheel on the Python it
+        # was written for — so choosing an older base image is frequently the
+        # difference between "won't build" and "works first time". Editable
+        # rather than a fixed list, since R projects need rocker/* values.
+        ttk.Label(grid, text="Base image:").grid(row=1, column=0, sticky="w",
+                                                 pady=(PAD, 0))
+        ttk.Combobox(grid, textvariable=self.base_image_var, width=28,
+                     values=["", "python:3.11-slim", "python:3.10-slim",
+                             "python:3.9-slim", "python:3.8-slim",
+                             "python:3.7-slim", "rocker/r-ver:4.4.1",
+                             "rocker/geospatial:4.4.1"]).grid(
+            row=1, column=1, columnspan=2, sticky="w", padx=PAD, pady=(PAD, 0))
+        self.base_note = tk.StringVar()
+        WrapLabel(adv, textvariable=self.base_note, style="Muted.TLabel",
+                  wraplength=560, justify="left").grid(row=1, column=0, sticky="w",
+                                                       pady=(4, 0))
+        for var in (self.framework_var, self.port_var, self.base_image_var):
+            var.trace_add("write", lambda *_: self._label_advanced())
         self._label_advanced()
 
     def _label_advanced(self) -> None:
-        arrow = "▾" if self._adv_open else "▸"
         in_use = any(v.get().strip() for v in
                      (self.framework_var, self.port_var, self.base_image_var))
-        self.adv_toggle.configure(
-            text=f"{arrow} Advanced (rarely needed)"
-                 + (" — settings in use" if in_use else ""))
+        self.advanced.set_title("Advanced (rarely needed)"
+                                + (" — settings in use" if in_use else ""))
+        self._show_summary()
 
     def _refresh(self) -> None:
         # The Advanced overrides describe one project. Carried over to the
@@ -1478,82 +1758,98 @@ class DeployTab(ttk.Frame):
             self._overrides_project = self.shared.project_dir
             for var in (self.port_var, self.base_image_var):
                 var.set("")
+            if self.handle is None:
+                self.note.set("")
         self.framework_var.set(self.shared.framework)
 
         plan = self.shared.plan
+        self.view = {"building": "building", "done": "done",
+                     "failed": "failed"}.get(self.shared.build, "form")
         self.deploy_label.set(plan.publish_label)
         ready = plan.publish_ready and self.handle is None
-        self.deploy_btn.configure(state="normal" if ready else "disabled")
+        self.deploy_btn.configure(
+            state="normal" if ready else "disabled",
+            # Just published, the thing to do next is look at it.
+            style="Accent.TButton" if ready and self.view != "done" else "TButton")
         self.reason.set("" if ready or self.handle is not None
                         else plan.publish_reason)
 
-        info = self.shared.info
-        if info is None:
-            self.summary.set("Choose your dashboard in step 1 first.")
-            return
+        def show(widget, wanted: bool, row: int, **options) -> None:
+            if wanted:
+                widget.grid(row=row, column=0, sticky="ew", **options)
+            else:
+                widget.grid_remove()
 
-        kind = progress.FRAMEWORK_NAMES.get(info.framework, info.framework)
-        lines = [f"The {kind} dashboard in {self.shared.project_dir}."]
-        if info.needs_entry_choice:
-            lines = ["Several files in your folder could be the dashboard. "
-                     "Pick its main file in step 1 first."]
-        elif info.entry_file:
-            lines.append(f"Main file: {info.entry_file}")
-        # Which R or Python it will be built on, and why: the version follows
-        # the project's own lockfile when it has one, so the reason is the
-        # useful half. Not re-rendered as the Advanced field is typed in, so
-        # it describes the automatic choice and says what overrides it.
-        if info.base_image:
-            note = info.extra.get("base_image_note", "")
-            lines.append(f"Built on: {info.base_image}"
-                         + (f" — {note}" if note else "")
-                         + " (unless you set a base image under Advanced)")
-        if info.deps_state == "missing":
-            lines.append(
-                "\nBefore this can be published it needs a requirements.txt "
-                "listing the Python packages it uses. Create one in the "
-                "environment where the app already works, with:\n"
-                "    pip freeze > requirements.txt")
-        elif info.deps_state == "will-refresh-renv":
-            lines.append(
-                "\nYour code uses R packages that weren't there last time, so "
-                "they will be added to renv.lock first. This publish takes "
-                "longer; the versions already recorded don't change.")
-        elif info.expect_slow_build:
-            lines.append(
-                "\nThis project has no renv.lock, so its R packages will be "
-                "worked out and recorded first, which roughly doubles the "
-                "first build. It only happens once.")
-        mounting = self.shared.data_mode == "mount"
-        if not mounting:
-            lines.append(f"\nData: published with the app "
-                         f"({volumes._human(info.app_kb * 1024)} in all).")
-            if info.too_big_to_bundle:
-                lines.append(
-                    "  WARNING: that's a lot to publish with the app. Consider "
-                    "a storage volume instead (step 2).")
-        # Show the mount whenever one is configured, regardless of whether
-        # the project ships its own data folder — otherwise a project whose
-        # data was moved onto a volume gives no indication that anything is
-        # being attached at all.
-        elif self.shared.data_dir:
-            lines.append(f"\nData: {self.shared.data_dir}\n"
-                         f"      appears inside the app at {info.data_mount_target}")
-            # Catch the empty-folder case before a build that can run for
-            # many minutes. The chosen folder is mounted *over* the app's
-            # own data/, so an empty one doesn't merely add nothing — it
-            # hides whatever the project shipped, and the app then dies at
-            # startup looking for files that were there a moment ago.
-            if self.shared.data_dir_empty:
-                lines.append(
-                    "\n  WARNING: that folder is empty. It will be mounted over "
-                    "the app's own data folder, hiding anything the project "
-                    "shipped — the app will probably fail to start. Copy your "
-                    "data there first, or choose a different folder in step 2.")
+        show(self.form, self.view == "form", 0)
+        show(self.building, self.view == "building", 0)
+        show(self.done, self.view == "done", 0)
+        show(self.failed, self.view == "failed", 0)
+        show(self.advanced, self.view != "building" and self.shared.info is not None,
+             1, pady=(PAD, 0))
+        show(self.who_sees, self.view in ("form", "failed")
+             and self.shared.info is not None, 2, pady=(PAD, 0))
+        show(self.actions, self.view != "building", 3, pady=(PAD, 0))
+        if self.view == "failed":
+            self.report_btn.grid(row=0, column=1, padx=(PAD, 0))
         else:
-            lines.append("\nYou chose to keep your data in a separate folder — "
-                         "pick that folder in step 2.")
-        self.summary.set("\n".join(lines))
+            self.report_btn.grid_remove()
+        if self.note.get():
+            self.note_label.grid(row=1, column=0, sticky="w", pady=(PAD, 0))
+        else:
+            self.note_label.grid_remove()
+        # Another project's output isn't kept on screen under this one.
+        if self.view == "form" and not self.note.get():
+            self.output.grid_remove()
+        else:
+            self.output.grid(row=5, column=0, sticky="nsew", pady=(PAD, 0))
+
+        self._show_summary()
+        if self.view == "done":
+            up = bool(plan.live_address) or self.shared.live.state == "checking"
+            self.done_title.set(
+                f"{progress.SYMBOLS[progress.DONE]}  Published. It took "
+                f"{progress.spoken(self._took)}." if up else
+                "Published, but it isn't answering now. See 4. Manage.")
+            for button in (self.done_open, self.done_copy):
+                button.configure(state="normal" if plan.live_address else "disabled")
+        elif self.view == "failed":
+            self._show_failure()
+        _refit(self)
+
+    def _show_summary(self) -> None:
+        image = self.base_image_var.get().strip()
+        self.summary.set("\n".join(progress.summary(self.shared.draft(), bool(image))))
+        info = self.shared.info
+        now = info.base_image if info is not None else ""
+        note = info.extra.get("base_image_note", "") if info is not None else ""
+        self.base_note.set(
+            (f"Without one, this uses {now}" + (f": {note}" if note else "") + ".\n"
+             if now else "")
+            + "Leave it blank unless a dependency won't build. An older Python often "
+              "fixes an old project.")
+
+    def _show_failure(self) -> None:
+        """Said again on every refresh, since what visitors see can change."""
+        tail = "\n".join([line for line in self.log.get("1.0", "end").splitlines()
+                          if line.strip()][-12:])
+        shown = progress.failure(self._run, self._code, self.shared.live, tail,
+                                 self._cut_off)
+        if shown == self._failure_shown:
+            return
+        self._failure_shown = shown
+        self.fail_title.set(f"{progress.SYMBOLS[progress.FAILED]}  {shown.title}")
+        self.fail_effect.set(shown.effect)
+        self.fail_caption.set(shown.caption)
+        self.fail_advice.set(shown.advice)
+        # Long lines wrap, so count them as the rows they'll take.
+        lines = sum(1 + len(line) // 90 for line in shown.excerpt.splitlines())
+        self.fail_text.configure(height=max(2, min(9, lines)))
+        _fill_text(self.fail_text, shown.excerpt)
+
+    # -- publishing -------------------------------------------------------
+    def _open_live(self) -> None:
+        if self.shared.plan.live_address:
+            backend.open_in_browser(self.shared.plan.live_address)
 
     def _deploy(self) -> None:
         plan = self.shared.plan
@@ -1573,18 +1869,18 @@ class DeployTab(ttk.Frame):
             messagebox.showinfo("Your project has changed", plan.publish_reason)
             return
         if plan.needs_confirm:
-            live = self.shared.live
-            was = live.project_dir or "a folder it didn't record"
-            if not messagebox.askyesno(
-                    "Replace the live dashboard?",
-                    f"The dashboard that's live now was published from:\n{was}"
-                    f"\n\nPublishing will replace it with:\n"
-                    f"{self.shared.project_dir}\n\n"
-                    "The current one keeps running while the new one is built. "
-                    "If the new one doesn't start, the current one is put back. "
-                    "Once it does start, the old one is gone — to bring it back "
-                    "you'd publish its folder again.\n\nReplace it?",
-                    icon="warning"):
+            was = self.shared.live.project_dir or "a folder it didn't record"
+            up = self.shared.live.health == "responding"
+            if not ask(self, plan.publish_label.rstrip("…") + "?",
+                       f"The dashboard that's {'live' if up else 'here'} now was "
+                       f"published from:\n{was}\n\nPublishing will replace it with:\n"
+                       f"{self.shared.project_dir}\n\n"
+                       + ("The current one keeps running while the new one is built. "
+                          "If the new one doesn't start, the current one is put back. "
+                          if up else "")
+                       + "Once the new one starts, the old one is gone. To bring it "
+                         "back you'd publish its folder again.",
+                       "Replace it", "Keep the current one"):
                 return
         mounting = self.shared.data_mode == "mount"
         try:
@@ -1612,18 +1908,20 @@ class DeployTab(ttk.Frame):
             return
         self._attach(handle)
 
-    def _set_log(self, text: str) -> None:
-        self.log.configure(state="normal")
-        self.log.delete("1.0", "end")
-        self.log.insert("1.0", text)
-        self.log.see("end")
-        self.log.configure(state="disabled")
+    def _describe(self, handle: backend.RunHandle) -> None:
+        """Make the views be about this publish."""
+        self.note.set("")
+        self._failure_shown = None
+        self._run = progress.read_run(handle.progress_text())
+        self.shared.build_project = str(handle.request.get("project_dir", ""))
 
     def _attach(self, handle: backend.RunHandle) -> None:
         """Follow a publish: one just started, or one already under way."""
         self.handle = handle
         self._stopping = False
-        self._set_log("")
+        _fill_text(self.log, "")
+        self._describe(handle)
+        self.output.show(False)
         self.shared.build = "building"
         self.shared.changed()
         self.cancel_btn.configure(state="normal")
@@ -1635,11 +1933,26 @@ class DeployTab(ttk.Frame):
         self._tick()
 
     def _tick(self) -> None:
-        if self.tailer is not None and self.handle is not None:
-            self.elapsed.configure(
-                text="Stopping…" if self._stopping
-                else f"Working… {self.tailer.elapsed()} elapsed")
-            self._tick_id = self.after(1000, self._tick)
+        if self.tailer is None or self.handle is None:
+            return
+        self._run = run = progress.read_run(self.handle.progress_text())
+        name = os.path.basename(self.shared.build_project.rstrip("/"))
+        self.build_title.set(f"Publishing {name}")
+        now = time.time()
+        self.elapsed.set("Stopping…" if self._stopping else
+                         progress.headline(run, now - self.tailer.started_at))
+        rows = progress.rows(run, now)
+        at = next((i for i, row in enumerate(rows)
+                   if row.level == progress.WORKING), None)
+        self.bar.configure(value=0 if at is None else (at + .5) / len(rows))
+        for i, (text, took) in enumerate(self.step_labels):
+            row = rows[i] if i < len(rows) else None
+            text.configure(
+                text=f"{progress.SYMBOLS[row.level]}  {row.text}" if row else "",
+                style=f"{row.level}.Status.TLabel" if row else "TLabel")
+            took.configure(text=progress.clock(row.seconds)
+                           if row and row.seconds is not None else "")
+        self._tick_id = self.after(1000, self._tick)
 
     def _finished(self, code: int) -> None:
         if self._tick_id is not None:
@@ -1651,65 +1964,39 @@ class DeployTab(ttk.Frame):
         self._stopping = False
         if handle is not None:
             backend.mark_seen(handle)
-        self.cancel_btn.configure(state="disabled")
-        self.elapsed.configure(text="")
+            self._run = progress.read_run(handle.progress_text())
+            self._took = (handle.ended() or time.time()) - handle.started
+        self._code, self._cut_off = code, False
         stopped = code != 0 and (stopping or code in self.STOP_CODES)
         self.shared.build = "done" if code == 0 else "" if stopped else "failed"
+        if stopping:
+            self.note.set("Publishing was stopped. The bar at the top shows what's "
+                          "live now.")
+        elif stopped:
+            self.note.set("Publishing was stopped before it finished, from somewhere "
+                          "other than this window. If you didn't stop it, the full "
+                          "output may say why.")
+        # What was live is about to be read again; until then, don't say
+        # anything about it that this publish may have changed.
+        self.shared.live = progress.Live(state="checking")
         self.shared.changed()
         self.on_deployed()
-
-        if code == 0:
-            in_background(self, backend.container_status,
-                          lambda st, error: self._published((st or {}).get("url", "")))
-        elif stopping:
-            messagebox.showinfo(
-                "Stopped",
-                "Publishing was stopped. The bar at the top shows what's live "
-                "now.")
-        elif stopped:
-            messagebox.showwarning(
-                "Stopped",
-                "Publishing was stopped before it finished, from somewhere "
-                "other than this window. The bar at the top shows what's live "
-                "now. If you didn't stop it, the progress log may say why.")
-        elif code == self.PUT_BACK_CODE:
-            messagebox.showerror(
-                "The new version didn't start",
-                "It was built, but it stopped with an error or never answered, "
-                "so your previous dashboard was put back. The bar at the top "
-                "shows what's live now.\n\nThe reason is in the progress log, "
-                "near the end. Fix it, then publish again.\n\nThe full log was "
-                f"saved in:\n{backend.LOG_DIR}")
-        else:
-            messagebox.showerror(
-                "It didn't finish",
-                "Something went wrong while publishing.\n\nThe reason is at "
-                "the end of the progress log. The full log was saved in:\n"
-                f"{backend.LOG_DIR}")
-
-    def _published(self, url: str) -> None:
-        # Not "success": run_smoke_test only proves the app answered. Shiny
-        # and Streamlit show script errors in the browser and still return
-        # 200, so looking at it is the only real check.
-        body = ("Your dashboard is published"
-                + (f" at:\n{url}" if url else ".")
-                + "\n\nOpen it and check it looks the way you expect.")
-        if not url:
-            messagebox.showinfo("Published", body)
-        elif messagebox.askyesno("Published", body + "\n\nOpen it now?"):
-            backend.open_in_browser(url)
+        self.on_finished()
 
     def _cancel(self) -> None:
         handle = self.handle
-        if handle is None or not messagebox.askyesno(
-                "Stop?", "Stop building? You'll have to start again."):
+        if handle is None or not ask(
+                self, "Stop publishing?",
+                "What has been done so far is dropped, though the next publish may "
+                "reuse some of it. A dashboard that's live now stays live.",
+                "Stop publishing", "Carry on"):
             return
         # It can finish, or another can start, while the question is open.
         if self.handle is not handle:
             return
         self._stopping = True
         self.cancel_btn.configure(state="disabled")
-        self.elapsed.configure(text="Stopping…")
+        self.elapsed.set("Stopping…")
 
         def done(_result, error) -> None:
             if error is not None:
@@ -1722,11 +2009,10 @@ class DeployTab(ttk.Frame):
 
     def show_last_failure(self, run: backend.RunHandle) -> None:
         """Report a publish that ended badly with no window open to say so."""
-        text = runner.read_tail(run.log_path)
-        if run.exit_code() in (None, *self.STOP_CODES):
-            text += ("\n[publishing was cut off here before it finished, most "
-                     "likely because the server restarted]\n")
-        self._set_log(text)
+        _fill_text(self.log, runner.read_tail(run.log_path))
+        self._describe(run)
+        self._code = run.exit_code()
+        self._cut_off = self._code in (None, *self.STOP_CODES)
         backend.mark_seen(run)
         self.shared.build = "failed"
         self.shared.changed()
@@ -1740,31 +2026,38 @@ class DeployTab(ttk.Frame):
 # Tab 4 — manage
 # --------------------------------------------------------------------------
 class ManageTab(ttk.Frame):
+    """Is it working, and if not, what to press. Everything else is folded."""
+
     # How often the tab re-checks itself while the researcher is looking at
     # it. Slow enough that the probes never queue up behind each other (a
     # wedged app makes each health check wait out its own timeouts), fast
     # enough that "it just came back" is visible without pressing anything.
     AUTO_REFRESH_MS = 30_000
 
-    def __init__(self, parent, shared: Shared, deploy_tab: DeployTab) -> None:
+    # The answer's colour. Anything not listed needs attention.
+    VERDICT_LEVELS = {"ok": progress.DONE, "not-deployed": progress.TODO}
+    # Where the app's own output is the next thing to read...
+    READ_OUTPUT = ("crash-looping", "app-not-responding", "app-error")
+    # ...and where starting it again is the next thing to do.
+    RESTART_HELPS = ("stopped", "data-missing", "app-not-responding",
+                     "proxy-cannot-reach-app", "unhealthy")
+
+    def __init__(self, parent, shared: Shared) -> None:
         super().__init__(parent, padding=PAD)
         self.shared = shared
-        self.deploy_tab = deploy_tab
         self.columnconfigure(0, weight=1)
-        # Row 6 is the log box — the only thing that should absorb extra
-        # height when the window is resized.
-        self.rowconfigure(6, weight=1)
 
-        self.status = tk.StringVar(value="Checking…")
+        self.headline = tk.StringVar(value="Checking…")
+        self.headline_label = ttk.Label(self, textvariable=self.headline,
+                                        wraplength=640, justify="left",
+                                        style="todo.Title.TLabel")
+        self.headline_label.grid(row=0, column=0, sticky="w")
+        self.status = tk.StringVar()
         WrapLabel(self, textvariable=self.status, wraplength=620,
-                  justify="left", style="Subtitle.TLabel").grid(
-            row=0, column=0, sticky="w")
+                  justify="left").grid(row=1, column=0, sticky="w", pady=(4, 0))
 
         row = ttk.Frame(self)
-        row.grid(row=1, column=0, sticky="ew", pady=(PAD, 0))
-        self.open_btn = ttk.Button(row, text="Open dashboard", command=self._open)
-        self.open_btn.grid(row=0, column=0)
-        ttk.Button(row, text="Refresh", command=self.refresh).grid(row=0, column=1, padx=PAD)
+        row.grid(row=2, column=0, sticky="w", pady=(PAD, 0))
         # Label switches to "Start" when the container is stopped: `docker
         # restart` starts a stopped container perfectly well, but a button
         # offering to "restart" something a researcher just stopped reads as
@@ -1772,56 +2065,41 @@ class ManageTab(ttk.Frame):
         self.restart_label = tk.StringVar(value="Restart")
         self.restart_btn = ttk.Button(row, textvariable=self.restart_label,
                                       command=lambda: self._do("restart"))
-        self.restart_btn.grid(row=0, column=2)
         self.stop_btn = ttk.Button(row, text="Stop", command=lambda: self._do("stop"))
-        self.stop_btn.grid(row=0, column=3, padx=PAD)
-        self.republish_btn = ttk.Button(row, text="Publish again",
-                                        command=self._redeploy)
-        self.republish_btn.grid(row=0, column=4)
-        shared.listeners.append(self._apply_plan)
+        self.report_btn = ttk.Button(row, text="Save a report",
+                                     command=lambda: _save_report(self, self.report_btn))
+        for column, button in enumerate((self.restart_btn, self.stop_btn, self.report_btn)):
+            button.grid(row=0, column=column, padx=(0, PAD))
 
-        # Second row: the things that are occasionally needed rather than
-        # routinely, kept off the primary row so it stays readable.
-        row2 = ttk.Frame(self)
-        row2.grid(row=2, column=0, sticky="ew", pady=(6, 0))
-        self.auto_refresh = tk.BooleanVar(value=True)
-        ttk.Checkbutton(row2, text="Keep checking automatically",
-                        variable=self.auto_refresh,
-                        command=self._auto_toggled).grid(row=0, column=0)
-        self.report_btn = ttk.Button(row2, text="Save a report to send for help",
-                                     command=self._save_report)
-        self.report_btn.grid(row=0, column=1, padx=PAD)
+        checked = ttk.Frame(self)
+        checked.grid(row=3, column=0, sticky="w", pady=(6, PAD))
         self.checked_at = tk.StringVar(value="")
-        ttk.Label(row2, textvariable=self.checked_at,
-                  style="Muted.TLabel").grid(row=0, column=2, sticky="w")
+        ttk.Label(checked, textvariable=self.checked_at,
+                  style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.check_btn = ttk.Button(checked, text="Check now", style="Toolbutton",
+                                    command=self.refresh)
+        self.check_btn.grid(row=0, column=1, padx=(PAD, 0))
 
-        # The detail behind the headline. Collapsed into a plain grid of
-        # label/value pairs rather than a table widget: there are only a
-        # handful of facts, and they are the ones to read out over email when
-        # asking for help.
-        detail_box = ttk.LabelFrame(self, text="Details", padding=PAD)
-        detail_box.grid(row=3, column=0, sticky="ew", pady=(PAD, 0))
-        detail_box.columnconfigure(1, weight=1)
-        self._detail_vars: dict[str, tk.StringVar] = {}
-        for i, (key, caption) in enumerate(self.DETAIL_ROWS):
-            ttk.Label(detail_box, text=caption).grid(row=i, column=0, sticky="w", padx=(0, PAD))
-            var = tk.StringVar(value="—")
-            self._detail_vars[key] = var
-            ttk.Label(detail_box, textvariable=var, font=("TkFixedFont", 9)).grid(
-                row=i, column=1, sticky="w")
-
-        # Storage. Its own box rather than another Details row because it is
-        # the one fact here that a researcher can act on directly, and the
-        # action belongs next to the number.
-        disk_box = ttk.LabelFrame(self, text="Storage", padding=PAD)
-        disk_box.grid(row=4, column=0, sticky="ew", pady=(PAD, 0))
-        disk_box.columnconfigure(0, weight=1)
-        self.disk_summary = tk.StringVar(value="Checking…")
-        ttk.Label(disk_box, textvariable=self.disk_summary, wraplength=560,
-                  justify="left").grid(row=0, column=0, sticky="w")
-        self.cleanup_btn = ttk.Button(disk_box, text="Free up space",
-                                      command=self._cleanup)
-        self.cleanup_btn.grid(row=0, column=1, sticky="e", padx=(PAD, 0))
+        # -- what your app printed
+        self.logs_fold = Fold(self, "What your app printed",
+                              on_open=self._show_logs, grows=True)
+        self.logs_fold.grid(row=4, column=0, sticky="nsew")
+        box = self.logs_fold.body
+        box.rowconfigure(0, weight=1)
+        self.logs = tk.Text(box, height=12, wrap="none", state="disabled",
+                            font="DashOutput")
+        self.logs.grid(row=0, column=0, sticky="nsew")
+        bar = ttk.Scrollbar(box, orient="vertical", command=self.logs.yview)
+        bar.grid(row=0, column=1, sticky="ns")
+        self.logs.configure(yscrollcommand=bar.set)
+        log_buttons = ttk.Frame(box)
+        log_buttons.grid(row=1, column=0, sticky="w", pady=(PAD, 0))
+        self.logs_btn = ttk.Button(log_buttons, text="Show latest",
+                                   command=self._show_logs)
+        self.logs_btn.grid(row=0, column=0)
+        self.save_logs_btn = ttk.Button(log_buttons, text="Save to a file…",
+                                        command=self._save_logs)
+        self.save_logs_btn.grid(row=0, column=1, padx=PAD)
 
         # The dashboard's address, and the way to put it on the researcher's
         # own domain name with HTTPS. Everything except pointing the name at
@@ -1829,12 +2107,14 @@ class ManageTab(ttk.Frame):
         # "Use this name" runs bootstrap.sh --set-domain, which gets the
         # certificate before changing anything — so a failure leaves the
         # dashboard exactly where it was.
-        web_box = ttk.LabelFrame(self, text="Web address", padding=PAD)
-        web_box.grid(row=5, column=0, sticky="ew", pady=(PAD, 0))
+        web_fold = Fold(self, "Web address and HTTPS")
+        web_fold.grid(row=5, column=0, sticky="ew")
+        web_box = web_fold.body
+        web_box.columnconfigure(0, weight=0)
         web_box.columnconfigure(1, weight=1)
         self.web_summary = tk.StringVar(value="Checking…")
         WrapLabel(web_box, textvariable=self.web_summary, wraplength=560,
-                  justify="left").grid(row=0, column=0, columnspan=5, sticky="ew")
+                  justify="left").grid(row=0, column=0, columnspan=3, sticky="ew")
         ttk.Label(web_box, text="Your domain name:").grid(
             row=1, column=0, sticky="w", pady=(PAD, 0))
         self.domain_var = tk.StringVar()
@@ -1844,16 +2124,18 @@ class ManageTab(ttk.Frame):
         self.check_domain_btn = ttk.Button(web_box, text="Check",
                                            command=self._check_domain)
         self.check_domain_btn.grid(row=1, column=2, pady=(PAD, 0))
-        self.use_domain_btn = ttk.Button(web_box, text="Use this name with HTTPS",
-                                         command=self._use_domain, state="disabled")
-        self.use_domain_btn.grid(row=1, column=3, padx=(PAD, 0), pady=(PAD, 0))
-        self.clear_domain_btn = ttk.Button(web_box, text="Stop using this name",
-                                           command=self._clear_domain, state="disabled")
-        self.clear_domain_btn.grid(row=1, column=4, padx=(PAD, 0), pady=(PAD, 0))
         self.domain_result = tk.StringVar(value="")
         WrapLabel(web_box, textvariable=self.domain_result, wraplength=560,
                   justify="left", style="Muted.TLabel").grid(
-            row=2, column=0, columnspan=5, sticky="ew", pady=(4, 0))
+            row=2, column=0, columnspan=3, sticky="ew", pady=(4, 0))
+        use = ttk.Frame(web_box)
+        use.grid(row=3, column=0, columnspan=3, sticky="w", pady=(PAD, 0))
+        self.use_domain_btn = ttk.Button(use, text="Use this name with HTTPS",
+                                         command=self._use_domain, state="disabled")
+        self.use_domain_btn.grid(row=0, column=0)
+        self.clear_domain_btn = ttk.Button(use, text="Stop using this name",
+                                           command=self._clear_domain, state="disabled")
+        self.clear_domain_btn.grid(row=0, column=1, padx=(PAD, 0))
         # The name that last passed Check. "Use this name" works only for that
         # exact name, so editing the field after a check disables it again.
         self._checked_domain = ""
@@ -1866,28 +2148,38 @@ class ManageTab(ttk.Frame):
         # _apply_web_address shows the name actually in use instead.
         self.domain_var.set(backend.last_domain())
 
-        log_box = ttk.LabelFrame(self, text="Recent output from your app", padding=PAD)
-        log_box.grid(row=6, column=0, sticky="nsew", pady=(PAD, 0))
-        log_box.columnconfigure(0, weight=1)
-        log_box.rowconfigure(0, weight=1)
-        self.logs = tk.Text(log_box, height=12, wrap="none", state="disabled",
-                            font=("TkFixedFont", 9))
-        self.logs.grid(row=0, column=0, sticky="nsew")
-        bar = ttk.Scrollbar(log_box, orient="vertical", command=self.logs.yview)
-        bar.grid(row=0, column=1, sticky="ns")
-        self.logs.configure(yscrollcommand=bar.set)
-        log_buttons = ttk.Frame(log_box)
-        log_buttons.grid(row=1, column=0, sticky="w", pady=(PAD, 0))
-        self.logs_btn = ttk.Button(log_buttons, text="Show latest",
-                                   command=self._show_logs)
-        self.logs_btn.grid(row=0, column=0)
-        self.save_logs_btn = ttk.Button(log_buttons, text="Save to a file…",
-                                        command=self._save_logs)
-        self.save_logs_btn.grid(row=0, column=1, padx=PAD)
+        # Storage: the free space is in the title, so it's seen without
+        # opening this, and the button that helps is beside the number.
+        self.disk_fold = Fold(self, "Storage")
+        self.disk_fold.grid(row=6, column=0, sticky="ew")
+        disk_box = self.disk_fold.body
+        self.disk_summary = tk.StringVar(value="Checking…")
+        WrapLabel(disk_box, textvariable=self.disk_summary, wraplength=560,
+                  justify="left").grid(row=0, column=0, sticky="w")
+        self.cleanup_btn = ttk.Button(disk_box, text="Free up space",
+                                      command=self._cleanup)
+        self.cleanup_btn.grid(row=1, column=0, sticky="w", pady=(PAD, 0))
+
+        # The detail behind the headline, for reading out when asking for
+        # help. It's in the report too.
+        detail_fold = Fold(self, "Technical details")
+        detail_fold.grid(row=7, column=0, sticky="ew")
+        detail_box = ttk.Frame(detail_fold.body)
+        detail_box.grid(row=0, column=0, sticky="w")
+        self._detail_vars: dict[str, tk.StringVar] = {}
+        for i, (key, caption) in enumerate(self.DETAIL_ROWS):
+            ttk.Label(detail_box, text=caption).grid(row=i, column=0, sticky="w", padx=(0, PAD))
+            var = tk.StringVar(value="—")
+            self._detail_vars[key] = var
+            ttk.Label(detail_box, textvariable=var, font="DashOutput").grid(
+                row=i, column=1, sticky="w")
 
         self.url = ""
         self._health_pending = False
         self._health_again = False
+        # The verdict last shown, so its output is opened once and not again
+        # each time the researcher closes it.
+        self._verdict = ""
         # While these run, a check that finishes mustn't hand back the buttons
         # that started them.
         self._action_busy = False
@@ -1917,7 +2209,7 @@ class ManageTab(ttk.Frame):
         Not run inline: ``manage.sh health`` makes several HTTP probes and
         samples ``docker stats``, and each probe waits out its own timeout
         when something is wedged — which is exactly when a researcher presses
-        Refresh. Inline, that would freeze the window for the better part of a
+        Check now. Inline, that would freeze the window for the better part of a
         minute and look like the GUI itself had hung.
 
         ``quiet`` is for the automatic poll: it leaves the previous reading on
@@ -1931,7 +2223,7 @@ class ManageTab(ttk.Frame):
             return
         self._health_pending = True
         if not quiet:
-            self.status.set("Checking…")
+            self.check_btn.configure(state="disabled", text="Checking…")
 
         def work() -> dict:
             # Both from one worker, so the tab can never show a verdict and a
@@ -1971,30 +2263,24 @@ class ManageTab(ttk.Frame):
         running either way, so switching back to this tab shows a current
         reading within one interval.
         """
-        if self.auto_refresh.get() and self.winfo_ismapped():
+        if self.winfo_ismapped():
             self.refresh(quiet=True)
         self._schedule_auto()
-
-    def _auto_toggled(self) -> None:
-        if self.auto_refresh.get():
-            self.refresh(quiet=True)
-            self._schedule_auto()
-        elif self._auto_job is not None:
-            self.after_cancel(self._auto_job)
-            self._auto_job = None
 
     def _apply_health(self, payload, error) -> None:
         """Show a finished check."""
         self._health_pending = False
+        self.check_btn.configure(state="normal", text="Check now")
         if self._health_again:
             self._health_again = False
             self.refresh(quiet=True)
         if error is not None:
-            self.status.set(str(error))
+            self._say(progress.ATTENTION, "Couldn't check on your dashboard", str(error))
             return
         health = payload["health"]
         self._apply_disk(payload["disk"])
-        self.checked_at.set(f"checked {time.strftime('%H:%M:%S')}")
+        self.checked_at.set(f"Checked {time.strftime('%H:%M')}. "
+                            "Checks again every 30 seconds.")
         if not health:
             self._apply_status_fallback(payload.get("status") or {})
             return
@@ -2009,17 +2295,22 @@ class ManageTab(ttk.Frame):
 
         headline = backend.HEALTH_HEADLINES.get(verdict, "")
         if verdict == "ok":
-            self.status.set(f"{headline} Your dashboard is at\n{self.url}")
+            detail = ("Visitors can use it. If it reads data files that have changed, "
+                      "press Restart to have it read them again.")
         elif verdict == "not-deployed":
-            self.status.set("Nothing is published yet. Use steps 1–3 to publish "
-                            "your dashboard.")
+            detail = "Use steps 1 to 3 to publish your dashboard."
         elif verdict == "stopped":
-            self.status.set("Your dashboard is stopped. It will stay stopped, "
-                            "including after a reboot, until you press Start.")
-        elif headline:
-            self.status.set(f"{headline}\n{detail}")
-        else:
-            self.status.set(detail or "Could not work out the current state.")
+            detail = "It stays stopped, even after a reboot, until you press Start."
+        elif not headline:
+            headline, detail = "Couldn't work out how your dashboard is", detail or ""
+        self._say(self.VERDICT_LEVELS.get(verdict, progress.ATTENTION),
+                  headline.rstrip("."), detail)
+        self.restart_btn.configure(style="Accent.TButton" if verdict in self.RESTART_HELPS
+                                   else "TButton")
+        if verdict != self._verdict:
+            self._verdict = verdict
+            if verdict in self.READ_OUTPUT:
+                self.logs_fold.show(True)
 
         proxied = health.get("proxy_enabled") == "1"
         https = (health.get("url", "") or "").startswith("https://")
@@ -2043,8 +2334,14 @@ class ManageTab(ttk.Frame):
 
         self._apply_web_address(health.get("url", "") or self.url)
         self.restart_label.set(button)
-        self.open_btn.configure(state="normal" if self.url else "disabled")
         self._apply_container_state(health.get("state", ""))
+
+    def _say(self, level: str, headline: str, detail: str) -> None:
+        """The answer at the top of the tab."""
+        self.headline_label.configure(style=f"{level}.Title.TLabel")
+        self.headline.set(f"{progress.SYMBOLS[level]}  {headline}")
+        self.status.set(detail)
+        _refit(self)
 
     def _apply_disk(self, disk: dict[str, str]) -> None:
         """Render the storage line. UI thread only.
@@ -2054,12 +2351,17 @@ class ManageTab(ttk.Frame):
         says what it will cost them and what to press.
         """
         if not disk:
+            self.disk_fold.set_title("Storage")
             self.disk_summary.set("Storage information isn't available.")
             self.cleanup_btn.configure(state="disabled")
             return
         if self._cleanup_busy:
             return
 
+        low, free = disk.get("low_disk") == "1", disk.get("root_free_gb") or ""
+        self.disk_fold.set_title(
+            "Storage" + (f": {free} GB free" if free else "")
+            + (f"  {progress.SYMBOLS[progress.ATTENTION]} getting full" if low else ""))
         summary = disk.get("root_summary") or "unknown"
         reclaimable = disk.get("cache_reclaimable") or ""
         images_reclaimable = disk.get("images_reclaimable") or ""
@@ -2072,7 +2374,7 @@ class ManageTab(ttk.Frame):
             line += (f"\nCan be freed up: {images_reclaimable or '0B'} of old layers, "
                      f"{reclaimable or '0B'} of build cache.")
 
-        if disk.get("low_disk") == "1":
+        if low:
             threshold = disk.get("low_disk_threshold_gb", "15")
             line += (f"\n\nThis is tight — a large build wants more than {threshold}GB and "
                      "can fail partway through with a confusing error. Freeing up space "
@@ -2088,12 +2390,11 @@ class ManageTab(ttk.Frame):
         consequence — a slower next publish — rather than asking a researcher
         to reason about what a dangling layer is.
         """
-        if not messagebox.askyesno(
-                "Free up space?",
-                "This removes leftover pieces of previous builds and build "
-                "cache nothing uses any more.\n\nYour dashboard keeps running "
-                "and is not affected, and publishing it again stays as quick as "
-                "before.\n\nContinue?"):
+        if not ask(self, "Free up space?",
+                   "This removes leftover pieces of previous builds and build "
+                   "cache nothing uses any more.\n\nYour dashboard keeps running "
+                   "and is not affected, and publishing it again stays as quick as "
+                   "before.", "Free up space"):
             return
 
         self._cleanup_busy = True
@@ -2226,15 +2527,15 @@ class ManageTab(ttk.Frame):
 
     def _use_domain(self) -> None:
         name = self._checked_domain
-        if not name or not messagebox.askyesno(
-                "Use this name with HTTPS?",
+        if not name or not ask(
+                self, "Use this name with HTTPS?",
                 f"Your dashboard will be served at https://{name}/\n\n"
                 "This gets a free certificate from Let's Encrypt and restarts the "
                 "web server, which takes a minute or two. Anyone using the "
                 "dashboard right now is disconnected for a moment and will need "
                 "to reload the page.\n\nIf anything goes wrong, nothing is "
-                "changed and the dashboard stays at its current address.\n\n"
-                "Continue?"):
+                "changed and the dashboard stays at its current address.",
+                "Use this name"):
             return
 
         def done(outcome: dict) -> None:
@@ -2255,13 +2556,13 @@ class ManageTab(ttk.Frame):
 
     def _clear_domain(self) -> None:
         name = self._https_name
-        if not name or not messagebox.askyesno(
-                "Stop using this name?",
+        if not name or not ask(
+                self, "Stop using this name?",
                 f"Your dashboard will stop being served at https://{name}/ and "
                 "go back to this server's IP address, over plain http://.\n\n"
                 "The web server restarts, so anyone using the dashboard is "
                 "disconnected for a moment. The certificate is kept, so using "
-                "the name again later is quick.\n\nContinue?"):
+                "the name again later is quick.", "Stop using it", "Keep it"):
             return
 
         def done(outcome: dict) -> None:
@@ -2277,32 +2578,6 @@ class ManageTab(ttk.Frame):
 
         self._run_domain_job("Switching back to the IP address…",
                              backend.clear_domain, done)
-
-    def _save_report(self) -> None:
-        """Write the diagnostic report and show where it went."""
-        def done(path, error) -> None:
-            if error is not None:
-                messagebox.showerror("That didn't work", error.full_text())
-            elif messagebox.askyesno(
-                    "Report saved",
-                    f"Saved to:\n{path}\n\nAttach this file to an email when "
-                    "asking for help — it has your dashboard's status, recent "
-                    "output, and how much space is left.\n\nOpen the folder "
-                    "now?"):
-                backend.open_folder(str(path.parent))
-
-        self._with_button(self.report_btn, "Saving…", backend.save_report, done)
-
-    def _with_button(self, button, busy_text: str, work, done) -> None:
-        """Run something slow for a button, which says so until it's done."""
-        text = button.cget("text")
-        button.configure(state="disabled", text=busy_text)
-
-        def finish(result, error) -> None:
-            button.configure(state="normal", text=text)
-            done(result, error)
-
-        in_background(self, work, finish)
 
     def _save_logs(self) -> None:
         """Write the app's recent output to a file the researcher chooses."""
@@ -2324,7 +2599,7 @@ class ManageTab(ttk.Frame):
                 return
             messagebox.showinfo("Saved", f"Your app's output was saved to:\n{path}")
 
-        self._with_button(self.save_logs_btn, "Reading…",
+        _with_button(self, self.save_logs_btn, "Reading…",
                           lambda: backend.manage("logs"), done)
 
     def _apply_status_fallback(self, st: dict[str, str]) -> None:
@@ -2332,60 +2607,51 @@ class ManageTab(ttk.Frame):
         state, health = st.get("state", "unknown"), st.get("health", "unknown")
         self.url = st.get("url", "")
         if state in ("unknown", "docker-down"):
-            self.status.set("Couldn't check on your dashboard. "
-                            + backend.HEALTH_ADVICE["docker-down"])
+            said = (progress.ATTENTION, "Couldn't check on your dashboard",
+                    backend.HEALTH_ADVICE["docker-down"])
         elif state == "absent":
-            self.status.set("Nothing is published yet. Use steps 1–3 to publish "
-                            "your dashboard.")
+            said = (progress.TODO, "Nothing is published yet",
+                    "Use steps 1 to 3 to publish your dashboard.")
         elif health == "responding":
-            self.status.set(f"Your dashboard is running and answering at\n{self.url}")
+            said = (progress.DONE, "Your dashboard is running and answering", "")
         elif state == "running":
-            self.status.set(
-                "The dashboard is running but not answering yet. If it just "
-                "started, give it a moment and press Refresh. If this persists, "
-                "look at the output below.")
+            said = (progress.ATTENTION, "Your dashboard isn't answering",
+                    backend.HEALTH_ADVICE["app-not-responding"])
         else:
-            self.status.set(
-                f"The dashboard is stopped ({state}). It will stay stopped, "
-                "including after a reboot, until you press Start.")
+            said = (progress.ATTENTION, "Your dashboard is stopped",
+                    "It stays stopped, even after a reboot, until you press Start.")
+        self._say(*said)
         self.restart_label.set(
             "Start" if state in ("exited", "created", "paused") else "Restart")
-        self.open_btn.configure(state="normal" if self.url else "disabled")
         self._apply_container_state(state)
 
     def _apply_container_state(self, state: str) -> None:
-        """Grey out what can't apply: nothing to restart or stop if there's
-        no dashboard, and nothing to stop if it's already stopped."""
+        """Show only what applies: nothing to restart or stop if there's no
+        dashboard, and nothing to stop if it's already stopped."""
         if self._action_busy:
             return
         exists = state not in ("", "absent", "unknown", "docker-down")
-        self.restart_btn.configure(state="normal" if exists else "disabled")
-        self.stop_btn.configure(
-            state="normal" if state in ("running", "restarting", "paused")
-            else "disabled")
-
-    def _apply_plan(self) -> None:
-        plan = self.shared.plan
-        self.republish_btn.configure(
-            text=plan.publish_label if plan.publish_ready else "Publish again",
-            state="normal" if plan.publish_ready else "disabled")
-
-    def _open(self) -> None:
-        if self.url:
-            backend.open_in_browser(self.url)
+        for button, wanted in (
+                (self.restart_btn, exists),
+                (self.stop_btn, state in ("running", "restarting", "paused"))):
+            button.configure(state="normal")
+            if wanted:
+                button.grid()
+            else:
+                button.grid_remove()
 
     def _do(self, action: str) -> None:
-        if action == "stop" and not messagebox.askyesno(
-                "Stop the dashboard?",
-                "Your dashboard will go offline and stay offline, including "
-                "after a reboot, until you press Start here. Continue?"):
+        if action == "stop" and not ask(
+                self, "Stop the dashboard?",
+                "Visitors will get an error page. It stays stopped, even after a "
+                "reboot, until you press Start here.", "Stop it", "Leave it running"):
             return
         starting = self.restart_label.get() == "Start"
         self._action_busy = True
         self.restart_btn.configure(state="disabled")
         self.stop_btn.configure(state="disabled")
-        self.status.set("Stopping…" if action == "stop"
-                        else "Starting…" if starting else "Restarting…")
+        self._say(progress.WORKING, "Stopping…" if action == "stop"
+                  else "Starting…" if starting else "Restarting…", "")
 
         def done(_out, error) -> None:
             self._action_busy = False
@@ -2393,44 +2659,15 @@ class ManageTab(ttk.Frame):
             self.on_changed()
             if error is not None:
                 messagebox.showerror("That didn't work", error.full_text())
-            elif action == "stop":
-                messagebox.showinfo(
-                    "Stopped", "Your dashboard is offline. Press Start to bring "
-                               "it back.")
-            else:
-                messagebox.showinfo(
-                    "Started" if starting else "Restarted",
-                    "Give it a few seconds, then reload the page in your browser.")
 
         in_background(self, lambda: backend.manage(action), done)
 
     def _show_logs(self) -> None:
         def done(out, error) -> None:
-            self.logs.configure(state="normal")
-            self.logs.delete("1.0", "end")
-            self.logs.insert("1.0", out if error is None else error.full_text())
-            self.logs.see("end")
-            self.logs.configure(state="disabled")
+            _fill_text(self.logs, out if error is None else error.full_text())
 
-        self._with_button(self.logs_btn, "Reading…",
+        _with_button(self, self.logs_btn, "Reading…",
                           lambda: backend.manage("logs"), done)
-
-    def _redeploy(self) -> None:
-        if self.shared.info is None:
-            messagebox.showinfo(
-                "Nothing selected",
-                "Choose your dashboard in step 1 first, then publish from step 3.")
-            return
-        if self.shared.plan.needs_confirm:
-            # Publishing a different project: the publish tab's own
-            # confirmation names both folders, which says more than this one.
-            self.deploy_tab._deploy()
-            return
-        if messagebox.askyesno(
-                "Publish again?",
-                "Rebuild and republish from your current code? The running "
-                "dashboard stays up until the new one is ready."):
-            self.deploy_tab._deploy()
 
 
 # --------------------------------------------------------------------------
@@ -2444,38 +2681,47 @@ class MainWindow(ttk.Frame):
         root.columnconfigure(0, weight=1)
         root.rowconfigure(0, weight=1)
         self.columnconfigure(0, weight=1)
-        # Row 2 (the notebook, below) is the only row that grows.
-
         shared = Shared()
         self.shared = shared
 
         # -- what's live, above everything: it's the one fact that doesn't
         # belong to any single step, and the one a researcher most needs to
         # be sure of while preparing a change.
-        self.rowconfigure(2, weight=1)
+        self.rowconfigure(1, weight=1)      # the notebook
         live = ttk.Frame(self)
         live.grid(row=0, column=0, sticky="ew")
         live.columnconfigure(1, weight=1)
         self.live_strip = tk.Frame(live, width=6, bg=LEVEL_COLOURS[progress.TODO])
-        self.live_strip.grid(row=0, column=0, rowspan=2, sticky="ns", padx=(0, PAD))
+        self.live_strip.grid(row=0, column=0, rowspan=4, sticky="ns", padx=(0, PAD))
         self.live_line = tk.StringVar(value="Checking what's live…")
         self.live_label = ttk.Label(live, textvariable=self.live_line,
-                                    style="Live.TLabel")
+                                    style="Live.TLabel", justify="left")
         self.live_label.grid(row=0, column=1, sticky="w")
+        self.address = tk.StringVar()
+        # An entry that looks like text, so it can be selected: what "Copy
+        # link" copies is lost when this app closes.
+        plain = ttk.Style().lookup("TFrame", "background") or "white"
+        self.address_entry = tk.Entry(
+            live, textvariable=self.address, state="readonly", relief="flat",
+            borderwidth=0, highlightthickness=0, readonlybackground=plain,
+            font="TkDefaultFont")
+        self.live_detail = tk.StringVar()
+        self.detail_label = ttk.Label(live, textvariable=self.live_detail,
+                                      style="Muted.TLabel", justify="left")
         self.relation_line = tk.StringVar(value="")
         self.relation_label = ttk.Label(live, textvariable=self.relation_line,
-                                        wraplength=540, justify="left")
-        self.relation_label.grid(row=1, column=1, sticky="w")
-        self.live_open = ttk.Button(live, text="Open dashboard",
-                                    command=self._open_live, state="disabled")
-        self.live_open.grid(row=0, column=2, rowspan=2, sticky="e")
-
-        # -- the key to the symbols on the tabs and status lines.
-        ttk.Label(self, text=progress.LEGEND, style="Muted.TLabel").grid(
-            row=1, column=0, sticky="e", pady=(6, 2))
+                                        justify="left")
+        self.live_buttons = ttk.Frame(live)
+        self.live_buttons.grid(row=0, column=2, rowspan=4, sticky="ne")
+        self.live_open = ttk.Button(self.live_buttons, text="Open dashboard",
+                                    command=self._open_live)
+        self.live_copy = CopyButton(self.live_buttons,
+                                    lambda: self.shared.plan.live_address)
+        self.live_bar = live
+        live.bind("<Configure>", lambda _e: self._fit_live_bar())
 
         nb = ttk.Notebook(self)
-        nb.grid(row=2, column=0, sticky="nsew")
+        nb.grid(row=1, column=0, sticky="nsew", pady=(PAD, 0))
 
         # Steps 1-3 are each wrapped in a page: its status line on top, the
         # step itself, and (for 1 and 2) a button to the next step.
@@ -2505,7 +2751,7 @@ class MainWindow(ttk.Frame):
             tab.grid(row=1, column=0, sticky="nsew")
         for index, target, text in ((progress.APP, progress.DATA, "Next: Your data  →"),
                                     (progress.DATA, progress.PUBLISH, "Next: Publish  →")):
-            btn = ttk.Button(pages[index], text=text,
+            btn = ttk.Button(pages[index], text=text, style="Accent.TButton",
                              command=lambda t=target: self.notebook.select(t))
             btn.grid(row=2, column=0, sticky="e", padx=PAD, pady=(0, PAD))
             self.next_buttons[index] = btn
@@ -2513,9 +2759,10 @@ class MainWindow(ttk.Frame):
         manage_page = ScrollableFrame(nb, fill_height=True, padding=0)
         manage_page.body.columnconfigure(0, weight=1)
         manage_page.body.rowconfigure(0, weight=1)
-        self.manage_tab = ManageTab(manage_page.body, shared, self.deploy_tab)
+        self.manage_tab = ManageTab(manage_page.body, shared)
         self.manage_tab.grid(row=0, column=0, sticky="nsew")
         self.deploy_tab.on_deployed = self._after_deploy
+        self.deploy_tab.on_finished = lambda: self.notebook.select(progress.PUBLISH)
         self.manage_tab.on_changed = self.refresh_live
 
         self.tab_names = ("1. Your app", "2. Your data", "3. Publish", "4. Manage")
@@ -2637,16 +2884,11 @@ class MainWindow(ttk.Frame):
             want = found["want"]
             path = want["project_dir"]
             if dep is not None:
-                # "Currently published", and explicit that the folder may have
-                # moved on since: the container records where it was built
-                # from, not a copy of what was in that folder at the time.
-                when = _friendly_time(dep.deployed_at)
-                message = (
-                    f"Currently published: the {info.framework} dashboard in {path}"
-                    + (f" on {when}" if when else "") + ".\n\n"
-                    "This is what your instance is serving now. If the code in "
-                    "that folder has changed since, publishing again in step 3 "
-                    "picks up those changes.")
+                # The folder may have moved on since: the container records
+                # where it was built from, not a copy of what was in it.
+                message = ("This is the folder it was published from. If you've "
+                           "changed anything in it since, publish again in step 3 "
+                           "to put the changes live.")
             elif failed is not None:
                 message = ("This is the project whose last publish didn't finish. "
                            "Step 3 shows why.")
@@ -2669,7 +2911,6 @@ class MainWindow(ttk.Frame):
     def _apply_plan(self) -> None:
         """Push the shared plan into every cue the window owns."""
         plan = self.shared.plan
-        live = self.shared.live
         # A locked tab can't stay selected: move to the first open one. Before
         # locking anything, or Tk picks a neighbour of its own choosing.
         for index in plan.unlocked:
@@ -2685,22 +2926,55 @@ class MainWindow(ttk.Frame):
                               state="normal" if index in plan.unlocked else "disabled")
         for index, line in self.status_lines.items():
             line.show(plan.steps[index])
+            # How a publish is going, or went, is said by the tab itself.
+            if index == progress.PUBLISH and self.deploy_tab.view != "form":
+                line.grid_remove()
+            else:
+                line.grid()
         for index, btn in self.next_buttons.items():
             done = plan.steps[index].level == progress.DONE or (
                 not plan.steps[index].blocking)
-            btn.configure(state="normal" if done and (index + 1) in plan.unlocked
-                          else "disabled")
+            ready = done and (index + 1) in plan.unlocked
+            btn.configure(state="normal" if ready else "disabled",
+                          style="Accent.TButton" if ready else "TButton")
 
         self.live_strip.configure(bg=LEVEL_COLOURS[plan.live_level])
         self.live_label.configure(foreground=LEVEL_COLOURS[plan.live_level])
         self.live_line.set(f"{progress.SYMBOLS[plan.live_level]}  {plan.live_line}")
+        self.address.set(plan.live_address)
+        self.address_entry.configure(width=len(plan.live_address))
+        self.live_detail.set(plan.live_detail)
         self.relation_line.set(plan.relation_line)
         # Replacing a different dashboard is the one irreversible thing here,
         # so say it in the warning colour, not body text.
         self.relation_label.configure(
             style="attention.Status.TLabel" if plan.needs_confirm else "TLabel")
-        self.live_open.configure(
-            state="normal" if live.url and live.health == "responding" else "disabled")
+        # Nothing takes up room until it has something to say.
+        for row, (widget, wanted) in enumerate((
+                (self.address_entry, plan.live_address),
+                (self.detail_label, plan.live_detail),
+                (self.relation_label, plan.relation_line)), start=1):
+            if wanted:
+                widget.grid(row=row, column=1, sticky="w", pady=(2, 0))
+            else:
+                widget.grid_remove()
+        for column, button in enumerate((self.live_open, self.live_copy)):
+            if plan.live_address:
+                button.grid(row=0, column=column, padx=(PAD, 0))
+            else:
+                button.grid_remove()
+
+        self._fit_live_bar()
+
+    def _fit_live_bar(self) -> None:
+        """Wrap the bar's sentences to the room its buttons leave."""
+        self.update_idletasks()
+        room = (self.live_bar.winfo_width() - self.live_buttons.winfo_reqwidth()
+                - 4 * PAD)
+        if room < 200:                 # not laid out yet
+            return
+        for label in (self.live_label, self.detail_label, self.relation_label):
+            label.configure(wraplength=room)
 
     def _open_live(self) -> None:
         if self.shared.live.url:

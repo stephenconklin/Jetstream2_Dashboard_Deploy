@@ -178,6 +178,12 @@ project lock-beside-subfolder-app; file app/app.R "$SHINY"
 file app/renv.lock '{\n "R": {\n  "Version": "4.3.2"\n },\n "Packages": {\n  "raster": {\n   "Package": "raster"\n  }\n }\n}\n'
 check -- '^base_image=rocker/geospatial:4.3.2$' '^deps_state=present$'
 check BASE_IMAGE=my/image:1 -- '^base_image=my/image:1$' '^base_image_source=override$'
+# "default" is nothing recorded; "fallback" is something that can't be used.
+project no-version; file app.R "$SHINY"
+check -- '^base_image=rocker/r-ver:4.4.1$' '^base_image_source=default$'
+project too-old; file app.R "$SHINY"
+file renv.lock '{\n "R": {\n  "Version": "3.6.3"\n },\n "Packages": {}\n}\n'
+check -- '^base_image=rocker/r-ver:4.4.1$' '^base_image_source=fallback$' '^lang_version=3.6.3$'
 
 python_version() {
   project python-version; file app.py "$STREAMLIT"; file "$1" "$2"

@@ -59,7 +59,8 @@ inside the app. Big data belongs on a storage volume.
 ## Option 2 · In a separate folder on this server
 
 The rest of this page is about this option: data on a storage volume,
-attached to your dashboard when it runs. It has four parts, top to bottom:
+attached to your dashboard when it runs. Choosing it shows its settings, in
+four parts, top to bottom:
 
 1. **What your code calls that folder**
 2. **Where your data lives on this server**: pick the folder

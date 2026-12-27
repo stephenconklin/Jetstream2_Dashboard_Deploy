@@ -14,7 +14,9 @@
 #
 # Sets BASE_IMAGE, plus for the dry-run summary and --porcelain:
 #   BASE_IMAGE_SOURCE - override | renv-lock | python-version | runtime-txt |
-#                       requires-python | poetry | pipfile | conda | default
+#                       requires-python | poetry | pipfile | conda |
+#                       default (nothing recorded) | fallback (the default,
+#                       because what the project records can't be used)
 #   LANG_VERSION      - the R/Python version the project asked for, or empty
 #   BASE_IMAGE_NOTE   - a sentence saying why, or empty
 
@@ -78,8 +80,10 @@ pick_r_base_image() {
   BASE_IMAGE="rocker/$flavor:$DEFAULT_R_VERSION"
   BASE_IMAGE_SOURCE="default"
   if [[ -n "$lock_version" ]]; then
+    BASE_IMAGE_SOURCE="fallback"
     BASE_IMAGE_NOTE="renv.lock was made with R $lock_version, older than any image this tool supports — using R $DEFAULT_R_VERSION, so some pinned packages may not install"
   elif [[ -f "$RENV_LOCK_PATH" ]]; then
+    BASE_IMAGE_SOURCE="fallback"
     BASE_IMAGE_NOTE="couldn't read an R version from renv.lock — using R $DEFAULT_R_VERSION"
   else
     BASE_IMAGE_NOTE="R $DEFAULT_R_VERSION, the default (no renv.lock yet; the one generated will record it)"
@@ -241,8 +245,12 @@ pick_python_base_image() {
   fi
 
   BASE_IMAGE="python:$DEFAULT_PYTHON_VERSION-slim"
-  BASE_IMAGE_SOURCE="default"
-  [[ -n "$BASE_IMAGE_NOTE" ]] || BASE_IMAGE_NOTE="Python $DEFAULT_PYTHON_VERSION, the default"
+  if [[ -n "$BASE_IMAGE_NOTE" ]]; then
+    BASE_IMAGE_SOURCE="fallback"
+  else
+    BASE_IMAGE_SOURCE="default"
+    BASE_IMAGE_NOTE="Python $DEFAULT_PYTHON_VERSION, the default"
+  fi
 }
 
 # Below the dry-run gate. A version taken from the project may name an image

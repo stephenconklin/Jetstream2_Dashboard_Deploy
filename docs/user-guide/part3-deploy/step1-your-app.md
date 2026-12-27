@@ -2,38 +2,48 @@
 
 <p class="meta-line">5 minutes. Tab 1 of the application.</p>
 
-This tab answers one question: **where is your dashboard's code?** It offers
-three ways, and once you've answered it immediately tells you what it found.
+This tab asks one question: **where is your dashboard now?** It offers three
+places, and once you've answered it immediately tells you what it found.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab1-empty.png"
-       alt="Tab 1 with the three radio options — already on this server, download from Git, or a .zip file — and nothing selected yet.">
-  <figcaption>Tab 1 with the three radio options — already on this server,
-  download from Git, or a .zip file — and nothing selected yet.</figcaption>
+       alt="Tab 1 before anything is chosen: On my own computer, On GitHub, and Already on this server, each with its own button.">
+  <figcaption>Tab 1 before anything is chosen: "On my own computer", "On
+  GitHub", and "Already on this server", each with its own button.</figcaption>
 </figure>
 
 ---
 
-## Choose how your code gets here
+## Choose where it is
 
-=== "Download from GitHub"
+=== "On my own computer"
 
-    **The smoothest option**, and worth setting up for if you haven't.
+    **The simplest option, and needs nothing set up.**
 
-    1. Select **Download it from GitHub (or another Git address)**
-    2. Paste the repository URL:
+    1. On your own computer, make a `.zip` of your dashboard's folder
+    2. **Drag the `.zip` onto the web desktop** and wait for it to arrive. It
+       lands in your home folder (`/home/exouser`)
+    3. Click **Choose the .zip…** and pick it
+
+    It's unpacked and selected for you.
+
+    !!! warning "Zips are for code, not large data"
+
+        Drag-and-drop is slow and unreliable above about a gigabyte. Keep the
+        zip to your code and any small data files, and move large data across
+        separately in [step 2](step2-your-data.md).
+
+=== "On GitHub"
+
+    **The smoothest option if you'll be changing your dashboard**, and worth
+    setting up for if you haven't.
+
+    1. Paste the repository's address:
        `https://github.com/your-lab/your-dashboard`
-    3. Click **Download**
+    2. Click **Download**
 
-    The repository is cloned into your home folder on the instance and selected
-    automatically.
-
-    <figure class="shot">
-      <img src="../../assets/screenshots/p3-tab1-git.png"
-           alt="Tab 1 with the Git option selected, showing the Address field with a repository URL entered.">
-      <figcaption>Tab 1 with the Git option selected, showing the Address field
-      with a repository URL entered.</figcaption>
-    </figure>
+    It's downloaded into your home folder on the instance and selected for
+    you. Any other Git address works too.
 
     **Private repository?** You'll be prompted for a username and password.
     GitHub no longer accepts account passwords here — create a
@@ -41,49 +51,20 @@ three ways, and once you've answered it immediately tells you what it found.
     scope and paste that as the password.
 
     If that's a nuisance, download a `.zip` from GitHub's web interface
-    instead and use the zip option.
-
-=== "A .zip file"
-
-    **The simplest option, and needs nothing set up.**
-
-    1. **Drag the `.zip` from your own computer onto the web desktop.** It
-       lands in your home folder (`/home/exouser`).
-    2. Select **I have a .zip file**
-    3. Click **Choose…**, pick the file, then click **Unpack it**
-
-    <figure class="shot">
-      <img src="../../assets/screenshots/p3-tab1-zip.png"
-           alt="Tab 1 with the zip option selected, a file chosen, and the Unpack it button.">
-      <figcaption>Tab 1 with the zip option selected, a file chosen, and the
-      Unpack it button.</figcaption>
-    </figure>
-
-    It's unpacked and selected automatically.
-
-    !!! warning "Zips are for code, not data"
-
-        Drag-and-drop is slow and unreliable above about a gigabyte. Keep the
-        zip to your project code and move the data across separately in
-        [step 2](step2-your-data.md).
+    instead and use that.
 
 === "Already on this server"
 
     Use this if you copied your project across some other way — `rsync`,
     a `git clone` from a terminal, or a previous session.
 
-    1. Select **It's already on this server**
-    2. Click **Browse…** and find the folder, or type the path
-    3. Click **Use this folder**
+    Click **Choose its folder…** and find it. Pick the folder that
+    **contains** your dashboard's code, not the folder above it and not the
+    file itself.
 
-    <figure class="shot">
-      <img src="../../assets/screenshots/p3-tab1-browse.png"
-           alt="Tab 1 with the browse option, showing a folder path selected.">
-      <figcaption>Tab 1 with the browse option, showing a folder path selected.</figcaption>
-    </figure>
-
-    Pick the folder that **contains** your dashboard's code, not the folder
-    above it and not the file itself.
+Once a dashboard is chosen, these three make way for its folder. **Use a
+different dashboard…** brings them back, and **Keep this one** puts them away
+again.
 
 ---
 
@@ -94,16 +75,13 @@ reports back:
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab1-detected.png"
-       alt="Tab 1 after a successful selection: the detected framework, and the 'Your dashboard's main file' box with its dropdown.">
-  <figcaption>Tab 1 after a successful selection: the detected framework, and
+       alt="Tab 1 with a dashboard chosen: what was found, its folder, and the 'Your dashboard's main file' box with its dropdown.">
+  <figcaption>Tab 1 with a dashboard chosen: what was found, its folder, and
   the "Your dashboard's main file" box with its dropdown.</figcaption>
 </figure>
 
-```
-Found a r-shiny dashboard in /home/exouser/water-quality
-
-Next, check step 2: it asks where your dashboard's data files are.
-```
+The line at the top gives the kind of dashboard and its main file, and the
+folder is shown beneath it.
 
 **Check two things.** It takes five seconds and catches most of the problems
 that would otherwise show up 20 minutes into a build.
@@ -179,7 +157,8 @@ on a server, a box appears listing each case with its file and line number:
 | packages "point at a file on the computer the list was made on" | Common in lists made with conda. The note gives the command that makes a list without them |
 | `requirements.txt` lists `pywin32` | It only exists for Windows, so installing the packages would fail |
 
-These are **advice, not errors**. They never stop you publishing, and an
+These are **advice, not errors**. The tab's symbol turns to ⚠ so you don't miss
+them, but they never stop you publishing, and an
 occasional one may not apply (a line in a data-preparation script the
 dashboard never runs, say). But if your dashboard shows an error after
 publishing, start with this list.
@@ -248,21 +227,13 @@ likely to see:
     pip freeze > requirements.txt
     ```
 
-    Then click **Use this folder** again to re-inspect.
+    The application notices the new file when you come back to its window.
 
 ??? failure "“Could not download” from a Git address"
 
     Check the URL is right and reachable — paste it into the desktop's browser
     to confirm. For a private repository, use a personal access token as the
     password, not your account password.
-
----
-
-## Re-selecting after a change
-
-If you edit your project on the instance — adding a `requirements.txt`, fixing
-a path — click **Use this folder** again. The application re-inspects from
-scratch and updates what it reports.
 
 ---
 

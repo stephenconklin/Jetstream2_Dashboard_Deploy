@@ -35,36 +35,38 @@ live now**, and **how far you've got** with what you're preparing.
     <span class="shot__label">Screenshot needed</span>
     <span class="shot__file">assets/screenshots/p3-live-bar.png</span>
   </div>
-  <figcaption>The top of the window: the live bar with a dashboard live and the
-  amber "different project" line, the key, and the tabs with their symbols.</figcaption>
+  <figcaption>The top of the window: the live bar with a dashboard live, its link, and
+  the "different project" line, then the tabs with their symbols.</figcaption>
 </figure>
 
 **The live bar**, across the top, is about the dashboard people can visit
 right now, whichever tab you're on. It reads *Nothing published yet* until you
-publish, then *LIVE — your-project · published 3 Oct, 14:02* with an **Open
-dashboard** button. Its second line says how what you're preparing relates to
-it:
+publish. After that it shows your dashboard's name, its link, when it was
+published, and two buttons: **Open dashboard**, and **Copy link** to share it.
+*Anyone with this link can see it* means exactly that: there's no password.
+
+A last line appears when what you're preparing isn't simply what's live:
 
 | It says | Meaning |
 |---|---|
-| *Same folder and settings as what's live* | Publishing again picks up any edits you've made to your files |
-| *You've changed the main file or the data settings* | Publishing applies those changes |
-| *This is a different project … publishing will replace it* (amber) | You'll be asked to confirm, with both folders named |
-| *Building a new version — the current dashboard stays up* | Your old dashboard keeps serving until the new one is ready |
+| *You've changed the main file or the data settings…* | They go live when you publish |
+| *You've chosen a different project. Publishing it replaces…* | You'll be asked to confirm, with both folders named |
+| *A new version is being built. This one stays up until it's ready* | Visitors keep the current one for now |
 
-**The symbols** on each tab, and the coloured line at the top of tabs 1–3,
-show where each step stands. The same key is shown under the live bar:
+If your dashboard isn't reachable, the bar turns amber and says so: *Stopped*,
+*Running, but not answering*, *Keeps stopping with an error*, or that its data
+folder is missing. Tab 4 says what to do about it.
+
+**The symbols** on each tab show where each step stands, and the coloured line
+at the top of tabs 1–3 says it in words:
 
 | Symbol | Means |
 |---|---|
-| ○ | To do — or not available yet |
-| ⚠ | Needs your attention — the line says what |
-| ◐ | Working — a publish is running |
+| ○ | To do, or not available yet |
+| ⚠ | Worth a look: the line says what |
+| ◐ | Working: a publish is running |
 | ✓ | Done |
-| ✗ | Didn't finish — the reason is in the progress log |
-
-The symbol is never the whole message: the line at the top of the tab always
-says it in words.
+| ✗ | Didn't work: the reason is on that tab |
 
 **Greyed out means "not yet", not "broken".** Tabs 2 and 3 open once step 1
 has found your dashboard. While a publish is running, tabs 1 and 2 are locked,
@@ -74,8 +76,8 @@ button lights up once that step is done.
 
 **The publish button says what it will do:** *Publish my dashboard* the first
 time, *Update my dashboard* after you've changed settings, *Publish again* when
-nothing has changed, and *Replace the live dashboard…* when you've picked a
-different project.
+the settings are the same, and *Replace the live dashboard…* when you've picked
+a different project.
 
 ---
 
@@ -84,16 +86,14 @@ different project.
 Worth knowing, because it changes how you read its error messages.
 
 The application is a **thin front end**. Every button runs the same shell
-scripts that a command-line user would run, and any error you see is that
-script's own message, passed through unchanged rather than reworded. Nothing is
-hidden from you, and nothing happens that you couldn't do yourself in a
-terminal.
+scripts that a command-line user would run. Nothing is hidden from you, and
+nothing happens that you couldn't do yourself in a terminal.
 
 Two consequences:
 
-- **Error messages are literal and precise.** When it says a package failed to
-  compile, that's the compiler talking. Reading the last few lines of the
-  progress log is genuinely the fastest way to understand a failure.
+- **Error messages are literal and precise.** When publishing fails, the box on
+  tab 3 shows the lines that stopped it, exactly as the underlying tool wrote
+  them. When it says a package failed to compile, that's the compiler talking.
 - **You can switch between the two freely.** A deploy done from a terminal
   shows up in the application, and vice versa. See
   [Command line equivalents](../reference/command-line.md).

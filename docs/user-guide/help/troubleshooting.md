@@ -5,13 +5,15 @@ if you knew that, you wouldn't need this page.
 
 !!! tip "Start here, whatever the problem"
 
-    Open the application → **Manage** tab → read the **headline** and the
-    **Details** panel, then press **Show latest** under *Recent output from
-    your app*.
+    Open the application → **Manage** tab → read the **headline** and the line
+    under it, then open **What your app printed**.
 
     Between them, those two things identify most problems in under a minute.
-    And **Save a report to send for help** captures all of it in one file if
-    you need to ask someone.
+    And **Save a report** captures all of it in one file if you need to ask
+    someone.
+
+    If it was *publishing* that failed, look at tab 3 instead: the reason is
+    shown there.
 
 ---
 
@@ -56,8 +58,7 @@ Then open the Manage tab and match the headline:
     It was built, but then it crashed, or didn't answer within 5 minutes. Your
     previous dashboard was put back, so visitors still have that one.
 
-    The new version's own error is near the end of the progress log on tab 3.
-    Fix that, then publish again. The usual causes are the same as for a
+    The new version's own error is shown in the box on tab 3. Fix that, then publish again. The usual causes are the same as for a
     dashboard that isn't answering, below.
 
 ??? failure "“Your dashboard isn't answering.”"
@@ -65,11 +66,12 @@ Then open the Manage tab and match the headline:
     The container is running but your app inside it is silent. Nearly always
     your app crashed at startup.
 
-    1. Press **Show latest** and read the bottom of the log. For an R Shiny
-       app, the publish log is often more useful: when R errors while
-       loading the app, publishing stops within seconds and prints R's own
-       error under *"R stopped with an error while loading it"*
-    2. Check **Restarts** in Details — climbing means a crash loop
+    1. Open **What your app printed** and read the bottom. If you've just
+       published an R Shiny app, tab 3 is often more useful: when R errors
+       while loading the app, publishing stops within seconds and shows R's
+       own error
+    2. Check **Restarts** under **Technical details**: climbing means a crash
+       loop
     3. The usual causes, in order of frequency:
        - **A data file it can't find** →
          [data paths](../part2-prepare/data-paths.md)
@@ -107,7 +109,7 @@ Shiny and Streamlit catch errors in your code and render them as a page.
 
     Shiny hides the real error from visitors and shows that sentence instead.
     To see it: open the page so the error happens, then go to **4. Manage** →
-    **Show latest** and read the bottom, under *Your app's own output*. The
+    **What your app printed** → **Show latest** and read the bottom, under *Your app's own output*. The
     line starting `Warning: Error in` is the real message; the numbered lines
     after it say which part of your app it came from (`output$map`, say).
 
@@ -126,8 +128,8 @@ Work through these in order:
    folder, check the file is really there with exactly that name — capital
    letters included — and that tab 1 has no note about it under **Worth
    checking in your code**. If it's on a volume, go to tab 2 and check *In a
-   separate folder on this server* is chosen and a folder is selected. Manage
-   tab → **Publish again** alone is not the fix.
+   separate folder on this server* is chosen and a folder is selected.
+   Publishing again without changing anything is not the fix.
 
 2. **Does your code call the folder something other than `data`?** `Data/`,
    `inputs/`? Type that name under **What your code calls that folder** on
@@ -189,8 +191,9 @@ An app that also **saves** files into that folder needs `o+rwX` instead.
 
 ## The build fails
 
-**Read the last 20 lines of the Progress pane.** Everything above is normal
-output; the reason is at the bottom, in the underlying tool's own words.
+**Read the box on tab 3.** It shows the lines that stopped the build, in the
+underlying tool's own words. If it says no clear reason was found, open **Show
+the full output** and read upwards from the bottom.
 
 Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
@@ -257,7 +260,8 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
     package that doesn't come ready-built, produces long silences.
 
     Genuine hangs are rare. Give it 10 minutes past the last output before
-    concluding anything, then press **Stop** and read the log.
+    concluding anything, then press **Stop publishing** and open
+    **Show the full output**.
 
 ??? failure "apt errors, connection timeouts, `Connection failed`"
 
@@ -288,7 +292,7 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
 ??? failure "It got slow, or stopped responding"
 
-    1. Manage tab → **Memory** in Details. If it's near the instance's limit,
+    1. Manage tab → **Technical details** → **Memory**. If it's near the instance's limit,
        your dashboard is running out of RAM.
     2. **Restart** clears it temporarily.
     3. If it recurs, either resize the instance up in Exosphere, or reduce what
@@ -301,8 +305,8 @@ Every attempt leaves a full log in `~/dashboard-deploy-logs/`.
 
     A crash loop: your app starts, fails, is restarted, repeats.
 
-    Press **Show latest** — you'll see the same error over and over. That error
-    is the whole problem. Fix it and publish again.
+    Open **What your app printed** — you'll see the same error over and over.
+    That error is the whole problem. Fix it and publish again.
 
     Pressing **Stop** breaks the loop while you investigate.
 
@@ -344,7 +348,7 @@ These need a terminal.
 ??? failure "“The web server can't reach the app”"
 
     Both are running but not talking. Usually the app is still starting up —
-    wait a minute and press **Refresh**.
+    wait a minute and press **Check now**.
 
     If it persists:
 
@@ -524,9 +528,11 @@ Common ones are covered in [Part 1](../part1-instance/create-instance.md#common-
 
 Before you write:
 
-1. Manage tab → **Save a report to send for help**
+1. Press **Save a report**, on the Manage tab or, if publishing failed, on
+   tab 3
 2. Note the file path it gives you (in `~/dashboard-deploy-logs/`)
-3. If a **build** failed, also grab the newest `deploy-*.log` from that folder
+3. If **publishing** failed, also grab the newest `deploy-*.log` from that
+   folder: the report has only the end of it
 
 Then include:
 

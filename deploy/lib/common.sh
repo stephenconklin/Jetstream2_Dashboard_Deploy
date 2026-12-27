@@ -794,7 +794,7 @@ build_failure_is_permanent() {
 # patterns match nothing at all.
 specific_build_errors() {
   grep -iE \
-      'error in .+ setup command|metadata-generation-failed|Could not build wheels|Failed building wheel|No matching distribution|Could not find a version that satisfies|fatal error:|Unable to locate package|has no installation candidate|undefined reference to|there is no package called|Failed to install required package|failed to find source for|renv.lock asks for|installation of package .+ had non-zero exit status|configure: error:' \
+      'error in .+ setup command|metadata-generation-failed|Could not build wheels|Failed building wheel|No matching distribution|Could not find a version that satisfies|fatal error:|Unable to locate package|has no installation candidate|undefined reference to|there is no package called|Failed to install required package|failed to find source for|renv.lock asks for|installation of package .+ had non-zero exit status|configure: error:|no space left on device' \
       "$1" \
     | grep -viE 'this error originates from a subprocess|hint: See above|note: This' \
     | tail -6 || true   # no match is an answer, not a reason to stop here

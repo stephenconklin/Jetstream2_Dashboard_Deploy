@@ -146,6 +146,25 @@ Execution halted
 OUT
 deploy ANSWER=500 -- '^problem=r-error$' '^problem_line=Error in file' "^problem_line=  cannot open file 'counts.csv'" \
   '!Calls:' '!Execution halted' '!Loading required' '^exit=1$'
+# What a container really prints: the file is named before the error, not after.
+cat > "$APP_OUTPUT" <<'OUT'
+Warning: package 'shiny' was built under R version 4.4.2
+Warning in file(file, "rt") :
+  cannot open file 'counts.csv': No such file or directory
+Error in file(file, "rt") : cannot open the connection
+Calls: runApp ... eval -> ..stacktraceon.. -> read.csv -> read.table -> file
+Execution halted
+OUT
+deploy ANSWER=500 -- '^problem=r-error$' '^problem_line=Warning in file' \
+  "^problem_line=  cannot open file 'counts.csv'" '^problem_line=Error in file' \
+  '!built under' '!Calls:' '^exit=1$'
+# A warning that has nothing to do with the error isn't given as its reason.
+cat > "$APP_OUTPUT" <<'OUT'
+Warning: package 'shiny' was built under R version 4.4.2
+Error in library(leaflet) : there is no package called 'leaflet'
+Execution halted
+OUT
+deploy ANSWER=500 -- '^problem_line=Error in library' '!built under'
 
 # Nobody asked: nothing is written, and nothing complains.
 rm -f "$WORK/progress"

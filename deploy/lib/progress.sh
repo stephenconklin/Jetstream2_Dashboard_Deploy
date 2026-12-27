@@ -90,11 +90,23 @@ crash_reason() {
 }
 
 # The same for R: from its last "Error" on, without the call stack, which names
-# Shiny's functions rather than the researcher's.
+# Shiny's functions rather than the researcher's. For a missing file the error
+# itself is only "cannot open the connection"; which file is in a warning just
+# above it, so a warning about a file is kept with the error after it.
 r_error_reason() {
   awk '
-    /^Error/ { n = 0; found = 1 }
+    /^Warning/ { w = 0; about_file = 0; warning = 1 }
+    /^Error/ {
+      n = 0; found = 1
+      if (warning && about_file) for (i = 1; i <= w; i++) line[++n] = held[i]
+      warning = 0
+    }
     /^Calls:/ || /^Execution halted/ { next }
     /[^[:space:]]/ { line[++n] = $0 }
+    warning && /^[^[:space:]]/ && !/^Warning/ { warning = 0 }
+    warning && /[^[:space:]]/ {
+      held[++w] = $0
+      if ($0 ~ /cannot open|No such file|does not exist/) about_file = 1
+    }
     END { for (i = (!found && n > 8 ? n - 7 : 1); i <= n && i <= (found ? 10 : n); i++) print line[i] }'
 }

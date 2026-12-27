@@ -267,11 +267,34 @@ How it fits together:
    server_name=
    ```
 
-   `deps_state` is one of `present`, `will-generate-renv`, `will-refresh-renv` (a `renv.lock` this tool made, and the code now uses packages it doesn't list), `will-generate-from-uv`, or `missing`. `entry_state` is one of `conventional` (app.R, ui.R/server.R, a Shiny .Rmd, or a Python file), `detected` (an R main file not named app.R, or in a subfolder — the build adds an app.R that runs it), `chosen` (named with `ENTRY_FILE`), or `ambiguous` (several candidates; a real deploy refuses until `ENTRY_FILE` picks one). While it's `ambiguous`, `entry_file` is empty and `framework` is only the first candidate's, since the candidates can be in different languages. A `ui.R`/`server.R` pair is named by its `server.R`. `entry_candidate_1`…`entry_candidate_N` (with `entry_candidate_count`) list every file that could be the main file, as paths from the project folder. They're numbered because an R main file can be in a subfolder (`app/app.R`), so a path can contain `/`. The older `entry_candidates` key still lists them `/`-separated, which is only exact while no candidate is in a subfolder; prefer the numbered keys. `base_image_source` says where the base image came from: `override` (`BASE_IMAGE`), `renv-lock`, `python-version`, `runtime-txt`, `requires-python`, `poetry`, `pipfile`, `conda`, or `default`; `lang_version` is the R/Python version the project asked for (set even when it couldn't be used, e.g. an R 3.x lockfile), and `base_image_note` is the same choice as a sentence. `code_note_1`…`code_note_N` are the advisory code-check notes (`file:line: message`), numbered because each value must stay on one line. Keys may be added in future versions but existing ones won't be renamed, and warnings stay on stderr so capturing stdout gives a clean stream.
+   `deps_state` is one of `present`, `will-generate-renv`, `will-refresh-renv` (a `renv.lock` this tool made, and the code now uses packages it doesn't list), `will-generate-from-uv`, or `missing`. `entry_state` is one of `conventional` (app.R, ui.R/server.R, a Shiny .Rmd, or a Python file), `detected` (an R main file not named app.R, or in a subfolder — the build adds an app.R that runs it), `chosen` (named with `ENTRY_FILE`), or `ambiguous` (several candidates; a real deploy refuses until `ENTRY_FILE` picks one). While it's `ambiguous`, `entry_file` is empty and `framework` is only the first candidate's, since the candidates can be in different languages. A `ui.R`/`server.R` pair is named by its `server.R`. `entry_candidate_1`…`entry_candidate_N` (with `entry_candidate_count`) list every file that could be the main file, as paths from the project folder. They're numbered because an R main file can be in a subfolder (`app/app.R`), so a path can contain `/`. The older `entry_candidates` key still lists them `/`-separated, which is only exact while no candidate is in a subfolder; prefer the numbered keys. `base_image_source` says where the base image came from: `override` (`BASE_IMAGE`), `renv-lock`, `python-version`, `runtime-txt`, `requires-python`, `poetry`, `pipfile`, `conda`, `default`, or `fallback` (the project records a version that can't be used, so the default was); `lang_version` is the R/Python version the project asked for (set even when it couldn't be used, e.g. an R 3.x lockfile), and `base_image_note` is the same choice as a sentence. `code_note_1`…`code_note_N` are the advisory code-check notes (`file:line: message`), numbered because each value must stay on one line. Keys may be added in future versions but existing ones won't be renamed, and warnings stay on stderr so capturing stdout gives a clean stream.
 
 4. Visit `http://<instance-fixed-ip>/` in a browser.
 
 **The optional second argument** is the image/container name (default `dashboard-app`). Docker requires it to be lowercase letters, digits, and `.` `_` `-` separators, starting and ending with a letter or digit — `build_and_run.sh` validates this before doing any work and suggests a corrected name, rather than letting `docker build` reject the tag several steps later.
+
+### Following a deploy from another program
+
+Set `DASHBOARD_PROGRESS_FILE` to a file name and the deploy appends short `key=value` lines to it as it goes, so a program can show where it's up to, and why it stopped, without reading the output meant for people. The desktop application does exactly this. Unset, nothing is written.
+
+```bash
+DASHBOARD_PROGRESS_FILE=/tmp/deploy.progress ./deploy/build_and_run.sh /path/to/project
+```
+
+```
+plan=base,packages,code,start
+lang=Python 3.11
+step=base 1798330747
+step=packages 1798330748
+step=code 1798330748
+step=start 1798330748
+problem=crash
+problem_line=FileNotFoundError: [Errno 2] No such file or directory: 'sites.csv'
+```
+
+- `plan` lists the steps this deploy has, in order: `base` (the base image and system libraries), `lockfile` (working out an R project's packages, or converting `uv.lock`; only when needed), `packages`, `code`, and `start`. `step` says when each began. A retried build writes its steps again, so go by the first time each appears and never move backwards.
+- `problem` is one of `build`, `packages` (an R project's packages couldn't be worked out), `crash`, `r-error`, `no-answer` or `docker`, followed by the lines of output that say why. It's absent when nothing went wrong, or when the deploy stopped before the first step, where the message printed is the whole explanation.
+- The exit code says whether it worked: 0 for published, 3 for "the new version didn't start and the previous one was put back", anything else for a failure.
 
 ### Environment variables
 
@@ -617,21 +640,23 @@ Start it from the desktop icon, or by hand:
 ./deploy/gui/launch_gui.sh
 ```
 
-A **live bar** across the top says what's serving now (polled every 30 seconds whichever tab is open) and how the project being prepared relates to it: the same, changed settings, or a different project that publishing would replace (which asks for confirmation). Each step tab carries a symbol (○ to do, ⚠ needs attention, ◐ working, ✓ done, ✗ didn't finish) with a key under the bar, and tabs 1–3 open with a status sentence. Tabs 2–3 are locked until step 1 has found a project, and tabs 1–2 are locked during a build. All of these cues come from one pure function, `progress.assess()`, so they can't disagree with each other.
+A **live bar** across the top says what's serving now (polled every 30 seconds whichever tab is open), its link with **Copy link**, and, when they differ, how the project being prepared relates to it: changed settings, or a different project that publishing would replace (which asks for confirmation). Each step tab carries a symbol (○ to do, ⚠ worth a look, ◐ working, ✓ done, ✗ didn't work), and tabs 1–3 open with a sentence that says the same in words. Tabs 2–3 are locked until step 1 has found a project, and tabs 1–2 are locked during a build. All of these cues come from one pure function, `progress.assess()`, so they can't disagree with each other.
 
 Four tabs, read left to right:
 
-1. **Your app** — point it at a folder already on the server, clone a Git address, or unpack a `.zip`. It immediately reports the framework it detected, shows the main file in a dropdown (any file that could be the app, plus **Choose another file…**; passed to the shell as `ENTRY_FILE`), and lists the dry-run's code-check notes.
+1. **Your app** — asks where the dashboard is now: on your own computer (a `.zip`, unpacked in one go), on GitHub, or already on this server. It immediately reports the framework it detected, shows the main file in a dropdown (any file that could be the app, plus **Choose another file…**; passed to the shell as `ENTRY_FILE`), and lists the dry-run's code-check notes.
 2. **Your data** — one question: are the data files *in the app folder* (published with it, `BUNDLE_DATA=1` when there's a data folder; the default unless the folder is over 1 GB) or *in a separate folder on this server*? The second shows the folder name the code uses (`DATA_SUBDIR`), attached storage volumes first with free space, the transfer routes, and a check of what arrived. It always shows the host-path → container-path mapping, which is the detail people most often get wrong.
-3. **Publish** — a plain-English readiness summary, then the build with live output. The button stays disabled until the project is actually deployable.
-4. **Manage** — a live status panel, storage, the app's own logs, and the buttons: open, restart/start, stop, republish.
+3. **Publish** — a plain-English summary, then the build as a list of named steps with times, and the outcome in the window: the link, or what went wrong and what visitors still see. The full output is one click away. The button stays disabled until the project is actually deployable.
+4. **Manage** — whether it's working and what to do if not, restart/start, stop and a report, with the app's own output, web address, storage and technical details folded away beneath.
+
+The named steps come from [`DASHBOARD_PROGRESS_FILE`](#following-a-deploy-from-another-program), not from reading the output.
 
 The Manage tab is the monitoring half of this tool, and everything on it comes from `manage.sh`:
 
-- **It keeps checking on its own**, every 30 seconds, so a dashboard that recovers (or stops responding) is visible without pressing anything. The poll is skipped whenever the tab isn't the one on screen — those probes cost real time against a wedged app, and there's no reason to spend it on a tab nobody is looking at. Turn it off with **Keep checking automatically**; the timestamp beside it says when the reading is from.
-- **The verdict is in plain language**, translated from `manage.sh health`'s enum through lookup tables (`HEALTH_HEADLINES` and `HEALTH_ADVICE` in `backend.py`) rather than by parsing prose, with the raw HTTP codes still shown underneath — those are the single most useful thing to quote when asking for help.
-- **Storage is shown with the action next to it.** Free space, the size of the dashboard's own image, and how much is reclaimable; below `LOW_DISK_GB` it says what a shortage will actually cost (a build that fails partway with a confusing error) rather than just printing a number. **Free up space** runs `manage.sh cleanup` on a worker thread — see [Reclaiming disk space](#reclaiming-disk-space) for exactly what that does and doesn't remove.
-- **Save a report to send for help** writes the `manage.sh report` bundle and offers to open the folder. **Save to a file…** does the same for the app's log alone.
+- **It keeps checking on its own**, every 30 seconds, so a dashboard that recovers (or stops responding) is visible without pressing anything. The poll is skipped whenever the tab isn't the one on screen — those probes cost real time against a wedged app, and there's no reason to spend it on a tab nobody is looking at. The line under the buttons says when the reading is from, and **Check now** takes a new one.
+- **The verdict is in plain language**, translated from `manage.sh health`'s enum through lookup tables (`HEALTH_HEADLINES` and `HEALTH_ADVICE` in `backend.py`) rather than by parsing prose, with the raw HTTP codes under **Technical details** — those are the single most useful thing to quote when asking for help.
+- **Storage is shown with the action next to it.** The heading gives the free space without being opened; inside are the size of the dashboard's own image, and how much is reclaimable; below `LOW_DISK_GB` it says what a shortage will actually cost (a build that fails partway with a confusing error) rather than just printing a number. **Free up space** runs `manage.sh cleanup` on a worker thread — see [Reclaiming disk space](#reclaiming-disk-space) for exactly what that does and doesn't remove.
+- **Save a report** writes the `manage.sh report` bundle, which includes the end of the last publish, and offers to open the folder. It's also offered when a publish fails. **Save to a file…** does the same for the app's log alone.
 
 **It reopens on whatever is currently published.** Closing and reopening the window used to lose the project folder and data folder, even while a dashboard of yours was serving — the application appeared to have forgotten something the instance plainly still knew. Every deploy now records where it came from as labels on the container itself (`dashboard.project_dir`, `dashboard.data_dir`, `dashboard.data_subdir`, `dashboard.framework`, `dashboard.entry_file`, `dashboard.deployed_at`), which `manage.sh status` reports and the GUI restores tabs 1–3 from at startup.
 

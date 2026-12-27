@@ -4,6 +4,7 @@
 """
 import os
 import pathlib
+import subprocess
 import sys
 import tempfile
 import time
@@ -46,8 +47,12 @@ class Window(unittest.TestCase):
         backend.mount_persistence = lambda *_: ("exosphere", "")
         volumes.discover_locations = lambda *_a, **_k: [volumes.Location("/", "home")]
         cls.dialogs = []
-        for name in ("showinfo", "showerror", "showwarning", "askyesno"):
+        for name in ("showinfo", "showerror", "showwarning"):
             setattr(messagebox, name, lambda title, text="", **_: cls.dialogs.append(text) and False)
+        cls.really_ask = staticmethod(ui.ask)
+        ui.ask = lambda widget, title, text, *_: cls.dialogs.append(text)
+        cls.progress = __import__("progress")
+        cls.backend = backend
         spec = importlib.util.spec_from_file_location("gui_main", GUI / "__main__.py")
         main = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(main)
@@ -79,6 +84,131 @@ class Window(unittest.TestCase):
                 shown = self.window.manage_tab.status.get()
                 self.assertIn("/v/{data}\n", shown)
                 self.assertIn(button, shown)
+
+    def say_live(self, **live):
+        self.window.shared.live = self.progress.Live(**live)
+        self.window.shared.changed()
+        self.pump(.1)
+
+    def test_manage_offers_what_applies(self):
+        tab = self.window.manage_tab
+        self.window.notebook.select(3)
+        for state, verdict, start, stop in (("exited", "stopped", "Start", False),
+                                            ("running", "ok", "Restart", True),
+                                            ("absent", "not-deployed", "", False)):
+            with self.subTest(verdict):
+                tab._apply_health({"health": {"verdict": verdict, "state": state}, "disk": {}}, None)
+                self.pump(.1)
+                self.assertEqual(tab.restart_btn.winfo_ismapped(), bool(start))
+                self.assertEqual(tab.stop_btn.winfo_ismapped(), stop)
+                if start:
+                    self.assertEqual(tab.restart_label.get(), start)
+                self.assertEqual(str(tab.restart_btn.cget("style")) == "Accent.TButton",
+                                 verdict == "stopped")
+        self.assertFalse(tab.logs_fold.is_open)
+        # An error opens what the app printed, once: closing it is respected.
+        self.backend.manage = lambda _action: "the error"
+        broken = {"health": {"verdict": "app-error", "state": "running"}, "disk": {}}
+        tab._apply_health(broken, None)
+        self.pump(.4)
+        self.assertTrue(tab.logs_fold.is_open)
+        tab.logs_fold.show(False)
+        tab._apply_health(broken, None)
+        self.assertFalse(tab.logs_fold.is_open)
+        self.assertIn("the error", tab.logs.get("1.0", "end"))
+
+    def test_address_is_there_to_copy(self):
+        self.say_live(state="running", health="responding", project_dir="/x/y", url="http://192.0.2.1/")
+        self.assertTrue(self.window.live_copy.winfo_ismapped())
+        self.window.live_copy.invoke()
+        self.assertEqual(self.root.clipboard_get(), "http://192.0.2.1/")
+        self.say_live(state="exited", health="stopped", project_dir="/x/y", url="http://192.0.2.1/")
+        self.assertFalse(self.window.live_copy.winfo_ismapped())
+        self.assertFalse(self.window.address_entry.winfo_ismapped())
+        self.say_live()
+
+    def test_data_settings_only_when_they_apply(self):
+        self.open({"app.py": STREAMLIT, "requirements.txt": "streamlit\n"})
+        tab = self.window.data_tab
+        self.window.notebook.select(1)
+        self.pump(.2)
+        self.assertFalse(tab.mount_frame.winfo_ismapped())
+        tab.mode_var.set("mount")
+        tab._mode_changed()
+        self.pump(.2)
+        self.assertTrue(tab.mount_frame.winfo_ismapped())
+        self.window.notebook.select(0)
+
+    def publish(self, written, code, log="a line\n"):
+        """A publish that has written this much and then ends with ``code``."""
+        folder = pathlib.Path(tempfile.mkdtemp(dir=self.dir))
+        process = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        handle = self.backend.RunHandle(process.pid, folder / "log", folder / "x.exit",
+                                        {"project_dir": self.window.shared.project_dir})
+        handle.log_path.write_text(log)
+        handle.progress_path.write_text(written)
+        tab = self.window.deploy_tab
+        tab._attach(handle)
+        self.pump(.3)
+        self.assertEqual(tab.view, "building")
+        self.assertTrue(tab.building.winfo_ismapped())
+        self.steps = [text.cget("text") for text, _ in tab.step_labels if text.cget("text")]
+        handle.exit_path.write_text(f"{code}\n")
+        self.pump(1)
+        self.assertEqual(self.errors, [])
+        return tab
+
+    def test_publishing_and_failing(self):
+        self.open({"app.py": STREAMLIT, "requirements.txt": "streamlit\n"})
+        tab = self.publish("plan=base,packages,code,start\nlang=Python 3.11\nstep=base 1\n"
+                           "step=packages 9\nproblem=build\nproblem_line=No matching distribution\n", 1)
+        self.assertEqual(self.steps[0], "✓  Preparing Python 3.11")
+        self.assertIn("◐  Installing Python packages", self.steps[1])
+        self.assertEqual(tab.view, "failed")
+        self.assertIn("No matching distribution", tab.fail_text.get("1.0", "end"))
+        self.assertTrue(tab.output.winfo_ismapped())
+        self.assertFalse(tab.output.is_open)
+        self.assertEqual(self.dialogs, [])
+        # Another project: nothing about that publish stays.
+        self.open({"app.py": DASH, "requirements.txt": "dash\n"})
+        self.window.notebook.select(2)
+        self.pump(.2)
+        self.assertEqual(tab.view, "form")
+        self.assertFalse(tab.output.winfo_ismapped())
+
+    def test_published(self):
+        self.open({"app.py": STREAMLIT, "requirements.txt": "streamlit\n"})
+        folder = self.window.shared.project_dir
+        real = self.backend.deployment
+        self.backend.deployment = lambda: self.backend.Deployment(
+            project_dir=folder, project_dir_exists=True, state="running", health="responding",
+            url="http://192.0.2.1/", entry_file="app.py")
+        try:
+            tab = self.publish("plan=base,packages,code,start\nstep=start 1\n", 0)
+            self.assertEqual(tab.view, "done")
+            self.assertIn("Published. It took", tab.done_title.get())
+            self.assertEqual(str(tab.done_open.cget("state")), "normal")
+            self.assertEqual(self.dialogs, [])
+        finally:
+            self.backend.deployment = real
+            self.window.refresh_live()
+            self.pump(.5)
+
+    def test_question_buttons(self):
+        for press, expected in (("Replace it", True), ("Keep it", False), (None, False)):
+            def answer():
+                box = next(w for w in self.root.winfo_children() if w.winfo_class() == "Toplevel")
+                buttons = {b.cget("text"): b for b in box.winfo_children()[0].winfo_children()[-1].winfo_children()}
+                self.assertEqual(set(buttons), {"Replace it", "Keep it"})
+                box.after(3000, box.destroy)      # not for ever, if this goes wrong
+                box.focus_force()
+                box.update()
+                buttons[press].invoke() if press else box.event_generate("<Escape>")
+            self.root.after(300, answer)
+            self.assertEqual(self.really_ask(self.window, "Replace?", "Text", "Replace it", "Keep it"),
+                             expected)
 
     def settle(self):
         end = time.time() + 15
