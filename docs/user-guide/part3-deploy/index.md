@@ -13,14 +13,11 @@ meant to be done in order.
   <li><span class="steps__n">Tab 4</span> Manage — check on it, restart it, read its logs</li>
 </ul>
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-app-overview.png</span>
-  </div>
-  <figcaption>The Deploy My Dashboard window with all four tabs visible, on tab
-  1. This is the guide's hero image — take it at a comfortable window size with
-  a real project selected.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-app-overview.png"
+       alt="The Deploy My Dashboard window on tab 1: the live bar with the dashboard's name, link, and buttons across the top, four numbered tabs, and the chosen dashboard's folder and main file.">
+  <figcaption>The Deploy My Dashboard window, on tab 1. The bar across the top says
+  what's live, and the four tabs are the four steps.</figcaption>
 </figure>
 
 ---
@@ -30,11 +27,9 @@ meant to be done in order.
 The window is built to tell you, at every moment, two separate things: **what's
 live now**, and **how far you've got** with what you're preparing.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-live-bar.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-live-bar.png"
+       alt="The live bar in green: Live, stream-stations, with its link, when it was published, and the Open dashboard and Copy link buttons. An amber line says a different project has been chosen and publishing it replaces stream-stations. The four tabs are below, each with a symbol.">
   <figcaption>The top of the window: the live bar with a dashboard live, its link, and
   the "different project" line, then the tabs with their symbols.</figcaption>
 </figure>

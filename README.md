@@ -27,7 +27,7 @@ Between you and that link sits a stack most researchers were never meant to lear
 **This project removes that stack from your job description.**
 
 <div align="center">
-  <img src="docs/assets/readme/01-desktop-app.png" alt="The Deploy My Dashboard application, with four tabs: your app, your data, publish and manage. It has recognised a Plotly Dash project and shows that it is live." width="85%">
+  <img src="docs/assets/readme/01-desktop-app.png" alt="The Deploy My Dashboard application, with four tabs: your app, your data, publish and manage. It has recognised a Plotly Dash project, and the bar at the top shows that it is live, with its link and a Copy link button." width="85%">
   <br><em>The desktop application, with a demo project published.</em>
 </div>
 
@@ -82,7 +82,7 @@ Two scripts with one clean split between them. **`bootstrap.sh` provisions the h
 Your code — and any small data kept beside it — is baked into the image, so it's self-contained and versioned. Large data on a storage volume is not, so you can update it without rebuilding. A health check feeds a watchdog that restarts the container if it stops answering.
 
 <div align="center">
-  <img src="docs/assets/readme/03-manage-tab.png" alt="The Manage tab, showing the dashboard's health, storage, web address and recent output" width="85%">
+  <img src="docs/assets/readme/03-manage-tab.png" alt="The Manage tab, which says everything is working, with buttons to restart, stop, and save a report, and what the app printed" width="85%">
   <br><em>The Manage tab says whether it's working and, if not, which part isn't.</em>
 </div>
 
