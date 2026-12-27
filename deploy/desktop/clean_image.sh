@@ -169,10 +169,12 @@ apt-get clean
 passwd -l "$TARGET_USER" >/dev/null
 
 # Logs hold the addresses people connected from, and Exosphere's setup writes
-# the password into them. Logging stops first, or this session's own end would
-# be written afterwards; both services start again at the next boot.
-systemctl stop rsyslog.service syslog.socket >/dev/null 2>&1 || true
-journalctl --rotate >/dev/null 2>&1 || true
+# the password into them. This server runs on until the image is taken, so
+# whatever would write one stops first: otherwise the end of this very session,
+# with its address, is in the image. The web server too, for its visitors. The
+# journal can't stop, so it moves to memory. All of it is back at the next boot.
+systemctl stop nginx.service rsyslog.service syslog.socket >/dev/null 2>&1 || true
+journalctl --relinquish-var >/dev/null 2>&1 || true
 find /var/log/journal -type f -delete 2>/dev/null || true
 find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -delete 2>/dev/null || true
 find /var/log -type f -exec truncate -s 0 {} + 2>/dev/null || true
