@@ -69,6 +69,16 @@ host_apt install -y --no-install-recommends \
   nano \
   shellcheck
 
+# ---------------------------------------------------------- release upgrades
+# Ubuntu offers its next version in a pop-up on the desktop, with a "Yes,
+# Upgrade Now" button. Everything here is tested on this version only, and an
+# upgrade half-way through leaves a server nobody can reach. Security updates
+# are separate and carry on.
+if [[ -f /etc/update-manager/release-upgrades ]]; then
+  sed -i 's/^Prompt=.*/Prompt=never/' /etc/update-manager/release-upgrades
+  echo "Turned off the offer to upgrade to a new Ubuntu version."
+fi
+
 # ------------------------------------------------------------------- repo
 echo
 echo "== Deployment tooling =="

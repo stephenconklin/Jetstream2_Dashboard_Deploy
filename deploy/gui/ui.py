@@ -91,6 +91,38 @@ def _init_styles() -> None:
     style.configure("Bold.TLabel", font="DashBold")
 
 
+def _roomy_chooser(widget) -> None:
+    """Make the file chooser about to open show what people are looking for.
+
+    Tk's own chooser on Linux opens small and lists hidden folders first, so
+    in a home folder the .zip someone has just dragged across is off the
+    right-hand edge. Its hidden-files switch and window name are Tk internals
+    (tkfbox.tcl), hence the guards: without them it's only less convenient.
+    """
+    call = widget.tk.call
+    try:
+        # The namespace exists only once the chooser has been loaded, and a
+        # wrong option is the usual way to load it without opening it.
+        call("tk_getOpenFile", "-foobarbaz")
+    except tk.TclError:
+        pass
+    try:
+        call("set", "::tk::dialog::file::showHiddenBtn", "1")
+        call("set", "::tk::dialog::file::showHiddenVar", "0")
+    except tk.TclError:
+        return
+
+    def enlarge() -> None:
+        for name in (".__tk_filedialog", ".__tk_choosedir"):
+            try:
+                if int(call("winfo", "ismapped", name)):
+                    call("wm", "geometry", name, "680x400")
+            except tk.TclError:
+                pass
+
+    widget.after(100, enlarge)
+
+
 def in_background(widget, work, done) -> None:
     """Run ``work()`` off the UI thread, then ``done(result, error)`` on it.
 
@@ -759,12 +791,14 @@ class AppTab(ttk.Frame):
         self._show_source()
 
     def _browse(self) -> None:
+        _roomy_chooser(self)
         chosen = filedialog.askdirectory(title="Select your dashboard folder")
         if chosen:
             self._adopt(chosen)
 
     def _pick_zip(self) -> None:
         # Where files dragged onto the web desktop arrive.
+        _roomy_chooser(self)
         chosen = filedialog.askopenfilename(
             title="Select the .zip of your dashboard",
             initialdir=transfer.drag_and_drop_landing(),
@@ -946,6 +980,7 @@ class AppTab(ttk.Frame):
             messagebox.showinfo("Choose your folder first",
                                 "Pick the folder your dashboard is in, above.")
             return
+        _roomy_chooser(self)
         chosen = filedialog.askopenfilename(
             title="Select the file that runs your dashboard",
             initialdir=project_dir,
@@ -1438,6 +1473,7 @@ class DataTab(ttk.Frame):
             self, lambda: backend.persist_mount(loc.uuid, loc.path, loc.fstype), done)
 
     def _browse(self) -> None:
+        _roomy_chooser(self)
         chosen = filedialog.askdirectory(title="Select the folder holding your data")
         if chosen:
             self._choose(chosen)
@@ -2626,6 +2662,7 @@ class ManageTab(ttk.Frame):
             if error is not None:
                 messagebox.showerror("That didn't work", error.full_text())
                 return
+            _roomy_chooser(self)
             path = filedialog.asksaveasfilename(
                 title="Save your app's output",
                 defaultextension=".txt",
