@@ -242,7 +242,7 @@ already running, it keeps running untouched.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab3-published.png"
-       alt="Tab 3 after publishing: 'Published. It took 2 minutes.' with a reminder to look at it, and the Open dashboard and Copy link buttons.">
+       alt="Tab 3 after publishing: 'Published. It took 10 seconds.' with a reminder to look at it, the Open dashboard and Copy link buttons, and the offer to turn on HTTPS.">
   <figcaption>The tab after publishing: "Published", with Open dashboard and
   Copy link. The live bar above shows the link.</figcaption>
 </figure>

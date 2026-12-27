@@ -2576,6 +2576,7 @@ class ManageTab(ttk.Frame):
                                     "The old http:// address redirects there.")
                 self._checked_domain = ""
             self.refresh()
+            self.on_changed()      # the address to copy, at the top
 
         self._run_domain_job("Setting up HTTPS… this takes a minute or two.",
                              lambda: backend.set_domain(name), done)
@@ -2601,6 +2602,7 @@ class ManageTab(ttk.Frame):
                                        "server's IP address.")
                 self._https_name = ""
             self.refresh()
+            self.on_changed()      # the address to copy, at the top
 
         self._run_domain_job("Switching back to the IP address…",
                              backend.clear_domain, done)

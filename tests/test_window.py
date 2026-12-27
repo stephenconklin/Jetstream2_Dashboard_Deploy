@@ -159,6 +159,27 @@ class Window(unittest.TestCase):
         self.assertNotIn("Chrome", text)
         self.web_address("")
 
+    def test_new_address_shows_at_the_top_at_once(self):
+        """Not at the next look, half a minute later: that link gets copied."""
+        import ui
+        own = "s.abc1.projects.jetstream-cloud.org"
+        backend, tab = self.backend, self.window.manage_tab
+        real = backend.deployment, backend.set_domain, ui.ask
+        try:
+            self.web_address("http://192.0.2.1/", own)
+            backend.deployment = lambda: backend.Deployment(
+                state="running", health="responding", project_dir="/x/y", url=f"https://{own}/")
+            backend.set_domain = lambda name: ""
+            ui.ask = lambda *_: True
+            tab._use_domain()
+            self.pump(1)
+            self.assertEqual(self.window.shared.live.url, f"https://{own}/")
+        finally:
+            backend.deployment, backend.set_domain, ui.ask = real
+            self.dialogs.clear()
+        self.say_live()
+        self.web_address("")
+
     def test_data_settings_only_when_they_apply(self):
         self.open({"app.py": STREAMLIT, "requirements.txt": "streamlit\n"})
         tab = self.window.data_tab

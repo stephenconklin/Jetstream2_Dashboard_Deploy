@@ -180,7 +180,7 @@ Press **Check** again before using it, because the DNS may have changed.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab4-web-address-https.png"
-       alt="'Web address and HTTPS' once HTTPS is on: the dashboard is served at https://dashboard.example.org, and Stop using this name can be pressed.">
+       alt="'Web address and HTTPS' once HTTPS is on: the dashboard is served at https:// with the server's own name, and Stop using this name can be pressed.">
   <figcaption>The same, once HTTPS is on: "served at
   https://… with HTTPS", and Stop using this name enabled.</figcaption>
 </figure>
