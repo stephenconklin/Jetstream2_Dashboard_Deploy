@@ -781,7 +781,7 @@ The deployment tooling is itself shell scripts, so there's a shellcheck pass ove
 ./tests/run.sh
 ```
 
-GitHub runs both on every push, on Ubuntu and (the tests only) on a Mac. To have them run automatically before each commit (tracked in `.githooks/` rather than `.git/hooks/`, so it's version-controlled — one-time opt-in per clone):
+GitHub runs both on every push, on Ubuntu. To have them run automatically before each commit (tracked in `.githooks/` rather than `.git/hooks/`, so it's version-controlled — one-time opt-in per clone):
 
 ```bash
 git config core.hooksPath .githooks

@@ -206,7 +206,7 @@ The desktop application's **Manage** tab renders the same output, re-checks ever
 git config core.hooksPath .githooks   # one-time: run both automatically before each commit
 ```
 
-GitHub runs both on every push, on Ubuntu and (the tests only) on a Mac. They cover how a project is detected, checked and prepared, and the desktop app's logic, but not whether an image builds or an app starts; for that, run one of the bundled examples through `build_and_run.sh`. Note that R Shiny builds on Apple Silicon go through emulation, so they're slow but they do work.
+GitHub runs both on every push, on Ubuntu. They cover how a project is detected, checked and prepared, and the desktop app's logic, but not whether an image builds or an app starts; for that, run one of the bundled examples through `build_and_run.sh`. Note that R Shiny builds on Apple Silicon go through emulation, so they're slow but they do work.
 
 Build the docs locally:
 
