@@ -139,9 +139,10 @@ on a server, a box appears listing each case with its file and line number:
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab1-code-notes.png"
-       alt="The 'Worth checking in your code' box listing two notes — a setwd() call and a file name whose capitals don't match.">
-  <figcaption>The "Worth checking in your code" box listing two notes — a
-  setwd() call and a file name whose capitals don't match.</figcaption>
+       alt="The 'Worth checking in your code' box listing three notes: a location on someone's own computer, a setwd() call, and a file name whose capitals don't match.">
+  <figcaption>The "Worth checking in your code" box listing three notes: a
+  location on your own computer, a setwd() call, and a file name whose capitals
+  don't match.</figcaption>
 </figure>
 
 | It says | Why it matters on the server |

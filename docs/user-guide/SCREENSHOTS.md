@@ -1,19 +1,16 @@
 # Screenshot capture checklist
 
-Every figure in the guide is already written, captioned and positioned — each
-one currently renders as a dashed placeholder box naming the file that should
-replace it. This document is the shot list.
+Every figure in the guide is written, captioned and positioned. One without its
+picture shows as a dashed box naming the file that should replace it. This
+document is the shot list.
 
 **This file is not part of the published site** (it's excluded in `mkdocs.yml`).
 
 ---
 
-!!! warning "Retake these for v1.6"
-
-    The application's window changed after these were taken, so they show the
-    old one: every `p3-*.png` already in the folder, and R1 and R3 of the
-    README. `p3-tab1-git.png`, `p3-tab1-zip.png` and `p3-tab1-browse.png` are
-    gone, because one picture of tab 1 now covers all three.
+**Still missing** (26 December 2026): everything in Part 1, the two "Getting
+in" shots of Part 3 (11 and 12), and the two of a domain name (33a and 33b).
+Everything else below is done and shows the current window.
 
 ---
 
@@ -66,11 +63,22 @@ narrower than that, so it stays sharp. Don't capture at a larger Tk scaling to
 gain pixels: the theme's radio buttons and checkboxes are fixed-size images,
 so they come out undersized next to the text and misrepresent the app.
 
-**How the Part 3 shots were made.** The application shots were captured on a
-real instance with `deploy/gui` driven through each state under a virtual
-display (Xvfb). That means real volumes, real nginx, and real builds, with the
-instance's IP redacted to `149.165.xxx.xxx`. Re-capturing them after a UI
-change is the same procedure.
+**How the Part 3 shots were made.** The real application was driven through
+each state under a virtual display (Xvfb), as `exouser`, on an Ubuntu 24.04
+machine set up with `bootstrap.sh`, using the same font as the instances
+(`fonts-noto-core`). The publishes are real, including the one that fails, and
+the projects and their data are made up. These things were arranged for the
+picture:
+
+- Addresses are replaced with `149.165.xxx.xxx`.
+- The volume in `p3-tab2-full`, `-locations`, `-routes` and `-verify` is a disk
+  file mounted at `/media/volume/salmon-data`, shown to the application as an
+  attached Exosphere volume. `p3-tab2-persist` is a real volume on a real
+  instance.
+- That machine isn't a Jetstream2 instance, so its free space is larger than
+  one would have.
+
+To take them again after the window changes, do the same.
 
 **Redact before you capture, not after.** Real IP addresses, usernames other
 than `exouser`, allocation IDs, project names you'd rather not publish. The
@@ -129,7 +137,7 @@ Capture these on a real instance with a real (or demo) project published.
 |---|---|---|
 | 11 | `p3-webdesktop-link.png` | The instance page in Exosphere with the **Web Desktop** action highlighted |
 | 12 | `p3-desktop-icon.png` | The Ubuntu desktop with the **Deploy My Dashboard** icon, with enough surrounding desktop to be findable. Annotate the icon |
-| 13 | `p3-first-open.png` | The application freshly opened on tab 1, nothing selected |
+| 13 | `p3-first-open.png` | The application freshly opened on tab 1, nothing chosen. The same picture as 15 |
 | 14a | `p3-live-bar.png` | The top of the window with a dashboard live and a **different** project selected: the green Live line, its link, the buttons, the "different project" line, and the tab symbols |
 | 14 | `p3-app-overview.png` | **Hero image.** The whole window with all four tabs visible, on tab 1 with a project selected and detection reported. This one is worth extra care — it's the first picture most readers see |
 
@@ -157,12 +165,12 @@ Capture these on a real instance with a real (or demo) project published.
 
 | # | Filename | What must be visible |
 |---|---|---|
-| 24a | `p3-replace-confirm.png` | The **Replace the live dashboard?** confirmation, naming both folders |
+| 24a | `p3-replace-confirm.png` | Cropped to the question: the **Replace the live dashboard?** confirmation, naming both folders |
 | 25 | `p3-tab3-ready.png` | Before publishing: the summary, Advanced collapsed, **Publish my dashboard** enabled |
 | 26 | `p3-tab3-advanced.png` | Advanced expanded: Force framework, App's internal port, Base image, and the hint text below |
 | 27 | `p3-tab3-building.png` | A publish in progress, on "Installing packages": two steps ticked with their times, the time so far, **Stop publishing** |
 | 28 | `p3-tab3-published.png` | After publishing: "Published. It took …", **Open dashboard**, **Copy link**, and the live bar above. Redact the IP |
-| 29 | `p3-tab3-failed.png` | A publish that didn't work, with a working dashboard still live: "Visitors still see your previous version", the lines that stopped it, **Save a report**. Force one with a package in `requirements.txt` that doesn't exist |
+| 29 | `p3-tab3-failed.png` | A publish that didn't work, with a working dashboard still live: "Visitors still see your previous version", the lines that stopped it, **Save a report**. Force one by reading a file that doesn't exist |
 
 ### Tab 4 · Manage
 
@@ -174,7 +182,7 @@ Capture these on a real instance with a real (or demo) project published.
 | 33a | `p3-tab4-web-address.png` | **Web address and HTTPS** open after a passing **Check**: a real domain name typed in, the "points to this server" message, **Use this name with HTTPS** enabled. Needs a name pointed at the instance (DNS only, not proxied) |
 | 33b | `p3-tab4-web-address-https.png` | The same once HTTPS is on: "served at https://… with HTTPS", **Stop using this name** enabled |
 | 34 | `p3-tab4-logs.png` | **What your app printed** open with real R Shiny startup output |
-| 35 | `p3-tab4-report.png` | The **Report saved** question naming the file path |
+| 35 | `p3-tab4-report.png` | Cropped to it: the **Report saved** question naming the file path |
 
 ---
 
@@ -187,7 +195,7 @@ The repository's front page has three images of its own, in
 |---|---|---|
 | R1 | `01-desktop-app.png` | The application on tab 1, with the project live |
 | R2 | `02-published-dashboard.png` | That dashboard in a browser |
-| R3 | `03-manage-tab.png` | The Manage tab with a healthy verdict |
+| R3 | `03-manage-tab.png` | The Manage tab: everything working, with the app's output open |
 
 Retake R1 and R3 when the application's look changes. Hide the server's
 address, as they do: the README is the most-viewed page in the repository.

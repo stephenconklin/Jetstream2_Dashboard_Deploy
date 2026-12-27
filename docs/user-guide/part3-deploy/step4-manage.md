@@ -6,11 +6,9 @@ Once your dashboard is live, this tab is where you check on it, restart it, see
 what it printed, and get help. Its first line answers the question you came
 with: is it working? Everything else is folded away underneath, one click each.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-healthy.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-healthy.png"
+       alt="Tab 4 with the headline 'Everything is working', the Restart, Stop, and Save a report buttons, when it was last checked, and four closed headings.">
   <figcaption>Tab 4 with a healthy dashboard: the green headline, the buttons,
   and the four headings that open.</figcaption>
 </figure>
@@ -100,12 +98,10 @@ To publish a new version of your code, use the button on
 
 ## What your app printed { #what-your-app-printed }
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-logs.png</span>
-  </div>
-  <figcaption>"What your app printed" open, showing typical R Shiny startup
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-logs.png"
+       alt="'What your app printed' open, showing Shiny Server starting up and then the app's own output, with the Show latest and Save to a file buttons.">
+  <figcaption>"What your app printed" open, showing a healthy R Shiny dashboard's
   output.</figcaption>
 </figure>
 
@@ -198,11 +194,9 @@ Press **Check** again before using it, because the DNS may have changed.
 
 ## Storage
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-storage.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-storage.png"
+       alt="'Storage' open, showing how full the disk is, the size of the dashboard's image, what can be freed up, and the Free up space button.">
   <figcaption>"Storage" open, showing free space, image size, reclaimable
   space, and the Free up space button.</figcaption>
 </figure>
@@ -242,11 +236,9 @@ It can take a few minutes on a large cache. The button greys out while it works.
 
 ## Technical details { #technical-details }
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-details.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-details.png"
+       alt="'Technical details' open, with all eight rows filled in: container, health check, restarts, served by, responding, auto-restart, memory, and disk.">
   <figcaption>"Technical details" open, with all eight rows filled in.</figcaption>
 </figure>
 
@@ -274,12 +266,10 @@ Eight facts, ordered the way you'd read them while working out what's wrong.
 
 ## Save a report { #save-a-report-to-send-for-help }
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab4-report.png</span>
-  </div>
-  <figcaption>The "Report saved" dialog naming the file path.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-report.png"
+       alt="A question titled 'Report saved' giving the file's path in dashboard-deploy-logs, with the buttons Close and Open the folder.">
+  <figcaption>The "Report saved" message, naming the file.</figcaption>
 </figure>
 
 Press this before asking anyone for help. It writes a single file containing the

@@ -273,11 +273,9 @@ panel under the list says so:
 If your volume was attached some other way (with the OpenStack command line,
 say, or mounted by hand), you'll see this instead:
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab2-persist.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab2-persist.png"
+       alt="The 'Where your data lives on this server' panel with a volume selected. The last line says Exosphere reconnects this volume by itself after a reboot.">
   <figcaption>The panel under the list of volumes, saying whether the volume
   reconnects after a reboot.</figcaption>
 </figure>

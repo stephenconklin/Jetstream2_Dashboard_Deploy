@@ -57,8 +57,8 @@ If it doesn't appear at all, the icon is also in the applications menu under
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-first-open.png"
-       alt="The application on first open, on tab 1, with nothing selected yet.">
-  <figcaption>The application on first open, on tab 1, with nothing selected
+       alt="The application on first open, on tab 1, with nothing chosen yet: it asks where your dashboard is now.">
+  <figcaption>The application on first open, on tab 1, with nothing chosen
   yet.</figcaption>
 </figure>
 

@@ -6,9 +6,9 @@ This tab shows you what's about to happen, then does it.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab3-ready.png"
-       alt="Tab 3 before publishing: the readiness summary, the Advanced panel collapsed, and the Publish my dashboard button enabled.">
-  <figcaption>Tab 3 before publishing: the readiness summary, the Advanced
-  panel collapsed, and the Publish my dashboard button enabled.</figcaption>
+       alt="Tab 3 before publishing: a summary of what will be published, the Advanced section closed, and the Publish my dashboard button.">
+  <figcaption>Tab 3 before publishing: a summary of what will be published, the
+  Advanced section closed, and the Publish my dashboard button.</figcaption>
 </figure>
 
 ---
@@ -96,11 +96,9 @@ If the live bar says a **different** project is live, the button reads
 **Replace the live dashboard…**, and pressing it asks you to confirm, naming
 both folders:
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-replace-confirm.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-replace-confirm.png"
+       alt="A question titled 'Replace the live dashboard?' naming the folder that's live and the folder that will replace it, with the buttons 'Keep the current one' and 'Replace it'.">
   <figcaption>The confirmation shown before one dashboard replaces another,
   naming the folder that's live now and the one that will replace it.</figcaption>
 </figure>
@@ -170,11 +168,9 @@ setting made for one dashboard never carries over to the next.
 
 Click **Publish my dashboard**.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab3-building.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab3-building.png"
+       alt="Tab 3 while publishing: Step 3 of 5, installing R packages. Two steps are ticked with their times, the third is running, two are to come. A Stop publishing button is below.">
   <figcaption>A publish in progress: the list of steps, with a tick and a time
   beside each finished one, and the time so far.</figcaption>
 </figure>
@@ -244,11 +240,9 @@ already running, it keeps running untouched.
 
 ## 4. When it finishes
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab3-published.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab3-published.png"
+       alt="Tab 3 after publishing: 'Published. It took 2 minutes.' with a reminder to look at it, and the Open dashboard and Copy link buttons.">
   <figcaption>The tab after publishing: "Published", with Open dashboard and
   Copy link. The live bar above shows the link.</figcaption>
 </figure>
@@ -287,11 +281,9 @@ at least once, because data paths are the most common thing to be broken here.
 
 The tab says so, with the reason in the window:
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-tab3-failed.png</span>
-  </div>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab3-failed.png"
+       alt="Tab 3 after a failed publish: 'The new version didn't start. Visitors still see your previous version.' A box shows R's message that it cannot open the file stations_2026.csv, then advice to check the file's name, and the Publish again and Save a report buttons.">
   <figcaption>A publish that didn't work: what visitors see now, the lines that
   stopped it, and what to do.</figcaption>
 </figure>
