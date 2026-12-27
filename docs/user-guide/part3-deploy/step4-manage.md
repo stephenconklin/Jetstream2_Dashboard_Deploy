@@ -8,9 +8,9 @@ with: is it working? Everything else is folded away underneath, one click each.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab4-healthy.png"
-       alt="Tab 4 with the headline 'Everything is working', the Restart, Stop, and Save a report buttons, when it was last checked, and four closed headings.">
+       alt="Tab 4 with the headline 'Everything is working', the Restart, Stop, and Save a report buttons, when it was last checked, and five closed headings.">
   <figcaption>Tab 4 with a healthy dashboard: the green headline, the buttons,
-  and the four headings that open.</figcaption>
+  and the five headings that open.</figcaption>
 </figure>
 
 ---
@@ -200,6 +200,13 @@ turn it on, and works for any kind of dashboard without changing your code.
 3. Send people three things: the link, the username **guest**, and the password.
 
 Their browser asks once, then remembers them for 30 days.
+
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-tab4-password.png"
+       alt="'Password: on' open: visitors are asked for a password and the username is always guest. Below are a box for a new password, the Change and Turn off buttons, and the username and password to send people.">
+  <figcaption>"Password" open, just after turning one on, with what to send
+  people.</figcaption>
+</figure>
 
 - **Change** sets a new password and signs everyone out.
 - **Turn off** opens the dashboard to anyone with the link again.

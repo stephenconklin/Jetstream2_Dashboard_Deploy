@@ -176,11 +176,12 @@ Capture these on a real instance with a real (or demo) project published.
 
 | # | Filename | What must be visible |
 |---|---|---|
-| 30 | `p3-tab4-healthy.png` | The whole tab with a healthy dashboard: headline, buttons, "Checked …", the four headings closed |
+| 30 | `p3-tab4-healthy.png` | The whole tab with a healthy dashboard: headline, buttons, "Checked …", the five headings closed |
 | 32 | `p3-tab4-details.png` | **Technical details** open with all eight rows filled in and a `200` in **Responding** |
 | 33 | `p3-tab4-storage.png` | **Storage** open with free space, image size, reclaimable space, **Free up space**. Ideally on an instance with a few builds behind it, so the numbers are non-zero |
 | 33a | `p3-tab4-web-address.png` | **Web address and HTTPS** open on a server still at `http://`: the name Jetstream2 gave it already filled in, and **Use this name with HTTPS** enabled |
 | 33b | `p3-tab4-web-address-https.png` | The same once HTTPS is on: "served at https://… with HTTPS", **Stop using this name** enabled |
+| 33c | `p3-tab4-password.png` | **Password** open just after turning one on: "Password: on", the username and password to send, **Change** and **Turn off**. Use a made-up password |
 | 34 | `p3-tab4-logs.png` | **What your app printed** open with real R Shiny startup output |
 | 35 | `p3-tab4-report.png` | Cropped to it: the **Report saved** question naming the file path |
 
