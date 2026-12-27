@@ -14,40 +14,21 @@ From the **volume's** page in Exosphere, click **Attach**, then choose your
 instance. (You can also start from the instance's page and attach from there —
 same result.)
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-attach-volume.png</span>
-  </div>
-  <figcaption>The Attach Volume dialog with the target instance selected.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-attach-volume.png"
+       alt="The Attach a Volume form, with the instance river-dashboard and the volume river-data chosen.">
+  <figcaption>The Attach a Volume form, with the instance and the volume chosen.</figcaption>
 </figure>
 
 The instance must be **Ready** — you can't attach to one that's still building.
 
 ---
 
-## 2. Let Exosphere format and mount it
+## 2. Wait a moment while it's mounted
 
-A brand-new volume is a blank disk with no filesystem, the way a new external
-drive is before you format it. Exosphere handles this: it will offer to format
-and mount the volume, and you should let it.
-
-Accept the default filesystem (**ext4**) and the default mount point unless you
-have a specific reason not to.
-
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-format-mount.png</span>
-  </div>
-  <figcaption>Exosphere's format-and-mount prompt for a newly attached volume.</figcaption>
-</figure>
-
-!!! danger "Never format a volume that already has data on it"
-
-    Formatting erases everything. Exosphere only offers to format a volume it
-    believes is blank, but if you're reattaching an existing volume and are
-    offered a format, **stop** and check you have the right volume.
+There's nothing to press. Exosphere formats a new, blank volume and mounts it
+for you, usually within a minute. A volume that already has files on it keeps
+them.
 
 ---
 
@@ -62,13 +43,11 @@ Once mounted, the volume appears on the instance at:
 So a volume named `salmon-data` is at `/media/volume/salmon-data`. Exosphere
 shows the exact path on the volume's page.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-volume-attached.png</span>
-  </div>
-  <figcaption>The volume page after attaching, showing state <strong>In use</strong>
-  and the mount point under <code>/media/volume/</code>.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-volume-attached.png"
+       alt="The volume's page: In Use, attached to river-dashboard, with the mount point /media/volume/river-data.">
+  <figcaption>The volume's page after attaching: <strong>In Use</strong>, with its path under
+  <strong>Mount Point</strong>.</figcaption>
 </figure>
 
 **Write this path down.** In Part 3 you'll point the deployment application at

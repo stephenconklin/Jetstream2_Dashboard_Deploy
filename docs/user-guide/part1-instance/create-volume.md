@@ -22,12 +22,10 @@ A volume is a disk you rent separately from any instance. Your dashboard's
 
 In Exosphere: **Create** → **Volume**.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-create-volume.png</span>
-  </div>
-  <figcaption>The Create Volume form, showing the Name and Size fields.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-create-volume.png"
+       alt="The Create Volume form with the name river-data and a size of 10 GB.">
+  <figcaption>The Create Volume form, with a name and a size in GB.</figcaption>
 </figure>
 
 **Name**
@@ -53,12 +51,10 @@ than instances.
 Your new volume shows in the volume list as **Available**, meaning it exists but
 isn't connected to anything yet.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-volume-list.png</span>
-  </div>
-  <figcaption>The volume list with the new volume in the Available state.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-volume-list.png"
+       alt="The volume list with river-data marked Available, attached to no instance.">
+  <figcaption>The volume list, with the new volume Available and attached to no instance.</figcaption>
 </figure>
 
 ---

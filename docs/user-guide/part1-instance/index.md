@@ -62,13 +62,11 @@ Sign in with your ACCESS credentials, then choose the allocation you want to
 use. If you belong to more than one, pick deliberately — that's what gets
 charged.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-exosphere-home.png</span>
-  </div>
-  <figcaption>The Exosphere home page after logging in. Each allocation you
-  belong to is a card; click one to open it.</figcaption>
+<figure class="shot">
+  <img src="../assets/screenshots/p1-exosphere-home.png"
+       alt="The Exosphere home page: one card for an allocation, and one to add another.">
+  <figcaption>The Exosphere home page after signing in. Each allocation you belong to is a
+  card; click one to open it.</figcaption>
 </figure>
 
 !!! info "Exosphere vs. Horizon"

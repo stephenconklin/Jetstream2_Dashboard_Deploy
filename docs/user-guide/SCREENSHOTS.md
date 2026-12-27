@@ -8,8 +8,7 @@ document is the shot list.
 
 ---
 
-**Still missing** (26 December 2026): everything in Part 1, and the two
-"Getting in" shots of Part 3 (11 and 12). Everything else below is done and shows the current window.
+**Nothing is missing** (27 December 2026).
 
 ---
 
@@ -49,7 +48,8 @@ After:
     Pages one level deep (`part3-deploy/step1-your-app.md`) need
     `../assets/…`. With `use_directory_urls` on — the MkDocs default — the
     served URL is one level deeper again, so `../../assets/…` is correct from a
-    page inside a subfolder. Run `mkdocs serve` and check the image actually
+    page inside a subfolder. A section's own `index.md` is the exception: it's
+    served one level higher, so it needs `../assets/…`. Run `mkdocs serve` and check the image actually
     appears; a broken path shows as a missing-image icon, not an error.
 
 ---
@@ -116,8 +116,7 @@ These come from Exosphere in a browser, not from the instance.
 | 6 | `p1-create-volume.png` | The Create Volume form with **Name** and **Size** filled in |
 | 7 | `p1-volume-list.png` | The volume list with the new volume in **Available** |
 | 8 | `p1-attach-volume.png` | The Attach Volume dialog with a target instance selected |
-| 9 | `p1-format-mount.png` | Exosphere's format-and-mount prompt for a newly attached volume |
-| 10 | `p1-volume-attached.png` | The volume page after attaching: state **In use** and the mount point under `/media/volume/` |
+| 9 | `p1-volume-attached.png` | The volume page after attaching: state **In use** and the mount point under `/media/volume/` |
 
 !!! tip "Jetstream2's own documentation"
 
@@ -219,15 +218,15 @@ Not referenced by any page yet — add the figure markup if you capture them.
 
 ## Tracking progress
 
-- [ ] Part 1 — Exosphere (10 shots)
-- [ ] Part 3 — getting in (4 shots)
-- [ ] Part 3 — tab 1 (5 shots)
-- [ ] Part 3 — tab 2 (5 shots)
-- [ ] Part 3 — tab 3 (5 shots)
-- [ ] Part 3 — tab 4 (6 shots)
+- [x] Part 1 — Exosphere (9 shots)
+- [x] Part 3 — getting in (4 shots)
+- [x] Part 3 — tab 1 (5 shots)
+- [x] Part 3 — tab 2 (5 shots)
+- [x] Part 3 — tab 3 (5 shots)
+- [x] Part 3 — tab 4 (6 shots)
 - [x] README (3 shots)
 
-**35 shots for the guide, plus 3 for the README** (done).
+**34 shots for the guide, plus 3 for the README** (done).
 Realistically two sessions: one in Exosphere while creating
 a fresh instance and volume (shots 1–12), and one on the instance working
 through a real publish end to end (shots 13–35). Doing the second in one pass,

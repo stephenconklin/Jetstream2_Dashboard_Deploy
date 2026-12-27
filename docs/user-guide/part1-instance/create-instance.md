@@ -1,6 +1,6 @@
 # Create your instance
 
-<p class="meta-line">About 10 minutes, of which 8 is the instance building itself.</p>
+<p class="meta-line">About 10 minutes, most of it waiting for the instance to build.</p>
 
 You'll create the server from a **prepared image** — a snapshot of an instance
 that already has Docker, nginx, the deployment tooling and the **Deploy My
@@ -34,13 +34,11 @@ versions are listed, take the highest number.
     Don't substitute a plain Ubuntu image: it won't have the desktop
     application on it, and Part 3 will not work.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-choose-image.png</span>
-  </div>
-  <figcaption>The image chooser, open on the **By Image** tab, with
-  `Dashboard-Deploy` in the search box and the image in the results.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-choose-image.png"
+       alt="The By Image tab with Dashboard-Deploy in the search box and the image listed below it.">
+  <figcaption>The <strong>By Image</strong> tab with <code>Dashboard-Deploy</code> in the search
+  box. Press <strong>Create Instance</strong> beside the image.</figcaption>
 </figure>
 
 ??? info "What's actually on this image"
@@ -64,13 +62,11 @@ versions are listed, take the highest number.
 
 ## 3. Fill in the instance settings
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-create-instance-form.png</span>
-  </div>
-  <figcaption>The Create Instance form, with Name, Flavor, Enable web desktop
-  and a custom root disk size of 60 GB visible.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-create-instance-form.png"
+       alt="The Create Instance form: name river-dashboard, flavor m3.small, a custom disk of 60 GB, and Enable web desktop set to Yes, outlined in red.">
+  <figcaption>The form filled in: a name, <code>m3.small</code>, a custom disk of 60 GB, and
+  <strong>Enable web desktop</strong> set to Yes, outlined here in red.</figcaption>
 </figure>
 
 Work down the form:
@@ -123,20 +119,17 @@ Work down the form:
 
 ## 4. Create it, then wait
 
-Click **Create**. Exosphere returns you to the instance list with your instance
-in state **Building**.
+Click **Create**. Your instance appears on your allocation's page, marked
+**Building**.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-instance-building.png</span>
-  </div>
-  <figcaption>The instance list showing the new instance in the Building state,
-  with its progress message.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-instance-building.png"
+       alt="The Instances card, with river-dashboard marked Building.">
+  <figcaption>The <strong>Instances</strong> card on your allocation's page, with the new
+  instance Building.</figcaption>
 </figure>
 
-This takes **5–10 minutes**. The Dashboard Deploy image is large, so be patient
-— a plain Ubuntu instance would be quicker. Exosphere shows what it's doing
+This usually takes **3 to 10 minutes**. Exosphere shows what it's doing
 underneath the status.
 
 You're finished with this step when the instance shows **Ready** and has an
@@ -155,13 +148,11 @@ You're finished with this step when the instance shows **Ready** and has an
 Don't wait until Part 3 to discover this is off. Click your instance's name,
 then look for **Web Desktop** in the actions.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p1-instance-ready.png</span>
-  </div>
-  <figcaption>The instance detail page in the Ready state, showing the IP
-  address and the Web Desktop action.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p1-instance-ready.png"
+       alt="The instance's page: Ready at the top right, Web Desktop under Interactions, and its hostname and public IP address under Credentials.">
+  <figcaption>The instance's page once it's Ready. <strong>Web Desktop</strong> is under
+  Interactions, and the address is under Credentials.</figcaption>
 </figure>
 
 Clicking it opens a Linux desktop in a new browser tab. If you see one — with a

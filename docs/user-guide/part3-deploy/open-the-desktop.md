@@ -13,13 +13,11 @@ to Exosphere from.
 Go to [jetstream2.exosphere.app](https://jetstream2.exosphere.app/),
 click your instance's name, and find **Web Desktop** among the actions.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-webdesktop-link.png</span>
-  </div>
-  <figcaption>The instance detail page in Exosphere with the Web Desktop action
-  highlighted.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-webdesktop-link.png"
+       alt="The Interactions panel on the instance's page, with the Web Desktop button outlined in red.">
+  <figcaption>The Interactions panel on the instance's page, with Web Desktop outlined here
+  in red.</figcaption>
 </figure>
 
 It opens in a new browser tab and takes a few seconds to connect.
@@ -36,13 +34,11 @@ It opens in a new browser tab and takes a few seconds to connect.
 
 The desktop has a **Deploy My Dashboard** icon on it. Double-click it.
 
-<figure class="shot shot--todo">
-  <div class="shot__box">
-    <span class="shot__label">Screenshot needed</span>
-    <span class="shot__file">assets/screenshots/p3-desktop-icon.png</span>
-  </div>
-  <figcaption>The Ubuntu desktop after connecting, with the Deploy My Dashboard
-  icon visible. Include enough surrounding desktop that it's findable.</figcaption>
+<figure class="shot">
+  <img src="../../assets/screenshots/p3-desktop-icon.png"
+       alt="The server's desktop: the Deploy My Dashboard icon is at the bottom right, outlined in red.">
+  <figcaption>The server's desktop. The Deploy My Dashboard icon is at the bottom
+  right, outlined here in red.</figcaption>
 </figure>
 
 The window takes a few seconds to appear the first time.
