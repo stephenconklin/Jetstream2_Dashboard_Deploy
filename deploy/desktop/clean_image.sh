@@ -95,7 +95,13 @@ REMOVE=(
   /etc/letsencrypt/accounts
   /var/log/letsencrypt
 )
-for home in "$TARGET_HOME" /root; do
+# Every account, not just the one that ran this: cloud-init gives the login key
+# to Ubuntu's own `ubuntu` account as well, and to root.
+HOMES=(/root)
+while IFS=: read -r _ _ uid _ _ home _; do
+  [[ "$uid" -ge 1000 && "$uid" -lt 60000 && -d "$home" && "$home" != "/" ]] && HOMES+=("$home")
+done < <(getent passwd)
+for home in "${HOMES[@]}"; do
   REMOVE+=(
     "$home/.ssh/authorized_keys" "$home/.ssh/known_hosts" "$home/.ssh/known_hosts.old"
     "$home/.bash_history" "$home/.python_history" "$home/.Rhistory" "$home/.lesshst"
@@ -103,9 +109,18 @@ for home in "$TARGET_HOME" /root; do
     "$home/.git-credentials" "$home/.config/gh" "$home/.docker/config.json" "$home/.netrc"
     "$home/.mozilla" "$home/.config/mozilla" "$home/snap/firefox"
     "$home/.cache" "$home/.local/share/recently-used.xbel" "$home/.local/share/keyrings"
+    "$home/.ansible" "$home/.vnc/passwd" "$home/.xsession-errors"
   )
+  for f in "$home"/.vnc/*.log; do REMOVE+=("$f"); done
 done
-for f in "$TARGET_HOME"/.vnc/passwd "$TARGET_HOME"/.vnc/*.log; do REMOVE+=("$f"); done
+# What Exosphere sent this server when it was made: the login key, with whatever
+# name or email address is on it. Only these files, not the folder: its record
+# of what has run stops cloud-init setting this server up again if it restarts.
+for f in /var/lib/cloud/instances/*/{user-data.txt,user-data.txt.i,vendor-data*.txt,vendor-data*.txt.i,cloud-config.txt,obj.pkl}; do
+  REMOVE+=("$f")
+done
+# The web desktop's login. Exosphere writes a new one on every server.
+REMOVE+=(/opt/guacamole/config/user-mapping.xml)
 
 found=()
 for f in "${REMOVE[@]}"; do
@@ -113,7 +128,7 @@ for f in "${REMOVE[@]}"; do
 done
 
 # Keys someone generated here aren't ours to guess about.
-private_keys="$(find "$TARGET_HOME/.ssh" /root/.ssh -maxdepth 1 -type f -name 'id_*' ! -name '*.pub' 2>/dev/null || true)"
+private_keys="$(find "${HOMES[@]/%//.ssh}" -maxdepth 1 -type f -name 'id_*' ! -name '*.pub' 2>/dev/null || true)"
 if [[ -n "$private_keys" ]]; then
   echo "This server isn't ready to become an image. Nothing has been changed."
   echo
@@ -124,7 +139,8 @@ fi
 
 echo "Nothing here needs keeping. These will be deleted:"
 printf '    %s\n' "${found[@]+"${found[@]}"}"
-echo "    system and nginx logs, downloaded package files, the machine ID"
+echo "    everything in /var/log, downloaded package files, the machine ID"
+echo "    and $TARGET_USER's password is locked (Exosphere sets a new one on each server)"
 echo
 echo "Docker images that will be part of the image (none should be somebody's project):"
 docker images --format '    {{.Repository}}:{{.Tag}}  {{.Size}}' 2>/dev/null || true
@@ -136,8 +152,8 @@ if [[ "$MODE" == "check" ]]; then
 fi
 
 echo
-echo "This removes the SSH keys that let you log in here. The session you're in keeps"
-echo "working; after it, use Exosphere's Web Shell."
+echo "This removes every way to log in here: SSH keys, the password, the Web Shell and"
+echo "the web desktop. The session you're in keeps working until you leave it."
 if [[ "$ASSUME_YES" -eq 0 ]]; then
   [[ -t 0 ]] || { echo "No terminal to confirm on. Re-run with --yes." >&2; exit 1; }
   read -rp "Type 'clean' to go ahead: " reply
@@ -148,10 +164,19 @@ fi
 for f in "${found[@]+"${found[@]}"}"; do rm -rf -- "$f"; done
 
 apt-get clean
+# Exosphere's password for this server would otherwise work on a new one until
+# it has set another. Logging in with a key still works while it's locked.
+passwd -l "$TARGET_USER" >/dev/null
+
+# Logs hold the addresses people connected from, and Exosphere's setup writes
+# the password into them. Logging stops first, or this session's own end would
+# be written afterwards; both services start again at the next boot.
+systemctl stop rsyslog.service syslog.socket >/dev/null 2>&1 || true
 journalctl --rotate >/dev/null 2>&1 || true
-journalctl --vacuum-time=1s >/dev/null 2>&1 || true
-find /var/log/nginx -type f -name '*.log' -exec truncate -s 0 {} + 2>/dev/null || true
-find /var/log/nginx -type f -name '*.gz' -delete 2>/dev/null || true
+find /var/log/journal -type f -delete 2>/dev/null || true
+find /var/log -type f \( -name '*.gz' -o -name '*.[0-9]' -o -name '*.old' \) -delete 2>/dev/null || true
+find /var/log -type f -exec truncate -s 0 {} + 2>/dev/null || true
+find /var/lib/docker/containers -name '*-json.log' -type f -exec truncate -s 0 {} + 2>/dev/null || true
 
 # Empty, not missing: systemd writes a new ID at the next boot of an empty
 # file. Two servers with one ID can be handed the same network address.
