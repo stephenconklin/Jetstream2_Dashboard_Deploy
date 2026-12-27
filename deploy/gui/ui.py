@@ -1542,6 +1542,7 @@ class DeployTab(ttk.Frame):
         self._tick_id: str | None = None
         self.on_deployed = lambda: None
         self.on_finished = lambda: None
+        self.on_https = lambda: None
         # Between pressing Stop and the build having stopped.
         self._stopping = False
         # The publish the views below describe, and how it ended.
@@ -1653,10 +1654,20 @@ class DeployTab(ttk.Frame):
         self.done_open.grid(row=0, column=0)
         self.done_copy = CopyButton(row, lambda: self.shared.plan.live_address)
         self.done_copy.grid(row=0, column=1, padx=PAD)
+        # Only for an http:// address, before the link is sent to anyone.
+        self.done_http = ttk.Frame(box)
+        self.done_http.columnconfigure(0, weight=1)
+        self.done_http_text = tk.StringVar()
+        WrapLabel(self.done_http, textvariable=self.done_http_text, wraplength=620,
+                  justify="left").grid(row=0, column=0, sticky="ew")
+        ttk.Button(self.done_http, text="Turn on HTTPS…",
+                   command=lambda: self.on_https()).grid(
+            row=1, column=0, sticky="w", pady=(4, 0))
+        self.done_http.grid(row=3, column=0, sticky="ew", pady=(2 * PAD, 0))
         WrapLabel(box, wraplength=620, justify="left",
                   text="Changed your code or data? Publish again. The live one stays "
                        "up while the new one is built.").grid(
-            row=3, column=0, sticky="w", pady=(2 * PAD, 0))
+            row=4, column=0, sticky="w", pady=(2 * PAD, 0))
 
     def _build_failed(self) -> None:
         self.failed = box = ttk.Frame(self)
@@ -1790,6 +1801,12 @@ class DeployTab(ttk.Frame):
                 "Published, but it isn't answering now. See 4. Manage.")
             for button in (self.done_open, self.done_copy):
                 button.configure(state="normal" if plan.live_address else "disabled")
+            warning = progress.http_warning(plan.live_address)
+            self.done_http_text.set(warning)
+            if warning:
+                self.done_http.grid()
+            else:
+                self.done_http.grid_remove()
         elif self.view == "failed":
             self._show_failure()
         _refit(self)
@@ -2084,7 +2101,7 @@ class ManageTab(ttk.Frame):
         # "Use this name" runs bootstrap.sh --set-domain, which gets the
         # certificate before changing anything — so a failure leaves the
         # dashboard exactly where it was.
-        web_fold = Fold(self, "Web address and HTTPS")
+        web_fold = self.web_fold = Fold(self, "Web address and HTTPS")
         web_fold.grid(row=5, column=0, sticky="ew")
         web_box = web_fold.body
         web_box.columnconfigure(0, weight=0)
@@ -2117,6 +2134,8 @@ class ManageTab(ttk.Frame):
         # exact name, so editing the field after a check disables it again.
         self._checked_domain = ""
         self._https_name = ""
+        # The name Jetstream2 gave this server: None until it's been asked for.
+        self._own_name: str | None = None
         self._domain_busy = False
         self._web_address_shown = False
         self.domain_var.trace_add("write", lambda *_: self._update_domain_buttons())
@@ -2444,14 +2463,44 @@ class ManageTab(ttk.Frame):
         else:
             self._https_name = ""
             where = url or "this server's IP address"
+            text = f"Your dashboard's address is {where}. "
+            warning = progress.http_warning(url)
+            if warning:
+                text += warning + "\n\n"
+            if self._own_name:
+                ready = self.domain_var.get().strip() == self._own_name
+                text += (f"This server already has a name you can use: {self._own_name}. "
+                         + ("Press Use this name with HTTPS." if ready else
+                            "Type it below and press Check.")
+                         + "\n\nTo use a name of your own instead, ")
+            else:
+                text += "To use your own domain name with HTTPS, "
             self.web_summary.set(
-                f"Your dashboard's address is {where}. To use your own domain name "
-                "with HTTPS instead, point the name at this server (an A record "
-                "with this server's IP address), then type it below and press "
-                "Check.")
+                text + "point it at this server (an A record with this server's IP "
+                "address), type it below and press Check.")
+            if url and self._own_name is None:
+                self._find_own_name(url)
         if url and first_reading:
             self._web_address_shown = True
         self._update_domain_buttons()
+
+    def _find_own_name(self, url: str) -> None:
+        """Offer the server's own name, ready to use, in an empty box."""
+        self._own_name = ""
+
+        def done(name, error) -> None:
+            if error is not None or not name:
+                return
+            self._own_name = name
+            if not self._https_name and not self.domain_var.get().strip():
+                # It was found by looking up this server's address, and
+                # checked to point back here: the same as pressing Check.
+                self._checked_domain = name
+                self.domain_var.set(name)
+            if not self._https_name:
+                self._apply_web_address(url)
+
+        in_background(self, backend.own_name, done)
 
     def _update_domain_buttons(self) -> None:
         if self._domain_busy:
@@ -2740,6 +2789,7 @@ class MainWindow(ttk.Frame):
         self.manage_tab.grid(row=0, column=0, sticky="nsew")
         self.deploy_tab.on_deployed = self._after_deploy
         self.deploy_tab.on_finished = lambda: self.notebook.select(progress.PUBLISH)
+        self.deploy_tab.on_https = self._show_https
         self.manage_tab.on_changed = self.refresh_live
 
         self.tab_names = ("1. Your app", "2. Your data", "3. Publish", "4. Manage")
@@ -2762,6 +2812,10 @@ class MainWindow(ttk.Frame):
         nb.bind("<<NotebookTabChanged>>", lambda _e: self._recheck())
         root.bind("<FocusIn>", lambda e: self._recheck() if e.widget is root else None,
                   add="+")
+
+    def _show_https(self) -> None:
+        self.notebook.select(progress.MANAGE)
+        self.manage_tab.web_fold.show(True)
 
     RECHECK_SECONDS = 5
 

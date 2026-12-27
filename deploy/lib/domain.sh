@@ -7,6 +7,7 @@
 #
 #   domain.sh <name>               # a sentence for people
 #   domain.sh --porcelain <name>   # key=value, for the app
+#   domain.sh [--porcelain] --own  # the same, for the name Jetstream2 gave this server
 #
 # Exit status 0 means ready. The porcelain keys, a stable contract like
 # `build_and_run.sh --dry-run --porcelain`:
@@ -41,6 +42,21 @@ lookup_public_ip() {
   ip="$(curl -fsS --max-time 3 https://api.ipify.org 2>/dev/null)" || \
     ip="$(curl -fsS --max-time 3 https://ifconfig.me 2>/dev/null)" || true
   [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] && printf '%s\n' "$ip"
+  return 0
+}
+
+# The name Jetstream2 gives this server's public address, such as
+# my-server.abc123456.projects.jetstream-cloud.org, or nothing. It's found by
+# asking DNS who the address belongs to. Only Jetstream2's names are used:
+# another provider's name for an address may not be one that can have a
+# certificate, or that stays with the server.
+own_name() {
+  local ip name
+  ip="$(lookup_public_ip)"
+  [[ -n "$ip" ]] || return 0
+  name="$(getent hosts "$ip" 2>/dev/null | awk 'NR == 1 { print tolower($2) }' || true)"
+  name="${name%.}"
+  [[ "$name" == *.projects.jetstream-cloud.org ]] && printf '%s\n' "$name"
   return 0
 }
 
@@ -161,6 +177,13 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   if [[ "${1:-}" == "--porcelain" ]]; then
     porcelain=1
     shift
+  fi
+  if [[ "${1:-}" == "--own" ]]; then
+    set -- "$(own_name)"
+    if [[ -z "$1" && "$porcelain" -eq 0 ]]; then
+      echo "This server has no name of its own from Jetstream2."
+      exit 1
+    fi
   fi
   check_domain "${1:-}"
   if [[ "$porcelain" -eq 1 ]]; then

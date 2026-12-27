@@ -253,7 +253,9 @@ already running, it keeps running untouched.
 > showing the right thing.
 
 **Click Open dashboard and actually look at it.** **Copy link** copies the
-address, ready to paste into a message.
+address, ready to paste into a message. If the address starts with `http://`,
+press **Turn on HTTPS…** before you share it: Chrome warns people about such
+addresses, and [HTTPS is free](share-your-dashboard.md#can-i-get-https).
 
 !!! danger "“Published” does not mean “working”"
 

@@ -13,7 +13,7 @@ http://<your-instance-ip>/
 **Copy link** at the top of the application copies it for you.
 
 For example `http://149.165.170.42/`, or `https://your-name/` once you've
-given it [a domain name](#can-i-get-https). Anyone, anywhere, with a browser can open
+[turned on HTTPS](#can-i-get-https), which is worth doing before you share it. Anyone, anywhere, with a browser can open
 it. No login, no VPN, no Jetstream2 account needed.
 
 The address is **stable for the life of the instance**. Rebooting doesn't change
@@ -78,17 +78,32 @@ Two things make a citation more durable than an IP address alone:
 
 ---
 
-## Can I get `https://`? { #can-i-get-https }
+## Turn on `https://` { #can-i-get-https }
 
-Yes, if you have a **domain name**: either your own, or a name your
-institution gives you, such as `salmon.myuniversity.edu`. Certificate
-authorities won't issue a certificate for a bare IP address, so
-`https://149.165.170.42/` isn't possible at any price.
+**Do this before you share the link.** Chrome now warns people before it opens an
+`http://` address, and they have to choose to continue. With HTTPS there's no
+warning. It's free and takes about two minutes.
 
-Without a domain name, nothing changes: your dashboard stays at
-`http://<your-instance-ip>/` and works exactly as before.
+### With the name your server already has
 
-With one, it takes two steps:
+Jetstream2 gives every server a name, such as
+`my-dashboard.abc123456.projects.jetstream-cloud.org`. You don't need to buy or
+set up anything:
+
+1. In the application, open the **Manage** tab, then
+   [Web address and HTTPS](step4-manage.md#web-address). Your server's name is
+   already filled in.
+2. Press **Use this name with HTTPS**, and confirm.
+
+Then share the new `https://` address. The old `http://` one sends people to it.
+
+The first part of the name is the name you gave the instance in Exosphere, so
+choose one you're happy for people to see.
+
+### With a name of your own
+
+A shorter name is easier to print or read aloud: your own domain, or one your
+institution gives you, such as `salmon.myuniversity.edu`.
 
 1. **Point the name at your instance.** The name needs a DNS **A record**
    containing your instance's IP address. Usually your institution's IT
@@ -107,20 +122,21 @@ With one, it takes two steps:
    [Web address](step4-manage.md#web-address) and press **Check**. Once it
    says the name points to this server, press **Use this name with HTTPS**.
 
-That's all. The application gets a free certificate from Let's Encrypt,
-switches your dashboard to `https://your-name/` (the old `http://` addresses,
-including the IP, redirect there), and renews the certificate automatically
-from then on. Nothing needs a terminal, a password or an email address.
+### Either way
+
+The application gets a free certificate from Let's Encrypt and renews it
+automatically from then on. Nothing needs a terminal, a password or an email
+address.
 
 If anything goes wrong, nothing is changed and your dashboard stays at its
-current address. The message says why; the usual reason is a DNS record that
-hasn't appeared yet. To go back to the IP address later, press **Stop using
-this name**.
+current address. The message says why. To go back to the IP address later, press
+**Stop using this name**.
 
 ??? info "From a terminal instead"
 
     ```bash
     cd ~/Jetstream2_Dashboard_Deploy
+    ./deploy/lib/domain.sh --own                          # this server's own name
     ./deploy/lib/domain.sh salmon.myuniversity.edu        # does it point here?
     sudo ./deploy/bootstrap.sh --set-domain salmon.myuniversity.edu
     sudo ./deploy/bootstrap.sh --clear-domain             # back to the IP

@@ -44,6 +44,7 @@ class Window(unittest.TestCase):
         backend.deployment = lambda: backend.Deployment()
         backend.container_status = lambda: {"url": ""}
         backend.read_block_devices = lambda: ("", "")
+        backend.own_name = lambda: ""
         backend.mount_persistence = lambda *_: ("exosphere", "")
         volumes.discover_locations = lambda *_a, **_k: [volumes.Location("/", "home")]
         cls.dialogs = []
@@ -127,6 +128,37 @@ class Window(unittest.TestCase):
         self.assertFalse(self.window.address_entry.winfo_ismapped())
         self.say_live()
 
+    def web_address(self, url, own="", typed=""):
+        """The panel, as a window just opened would show it."""
+        tab = self.window.manage_tab
+        tab._own_name, tab._checked_domain, tab._web_address_shown = None, "", False
+        tab.domain_var.set(typed)
+        real, self.backend.own_name = self.backend.own_name, lambda: own
+        try:
+            tab._apply_web_address(url)
+            self.pump(.5)
+        finally:
+            self.backend.own_name = real
+        return tab, str(tab.use_domain_btn.cget("state")), tab.web_summary.get()
+
+    def test_https_with_the_servers_own_name(self):
+        own = "s.abc1.projects.jetstream-cloud.org"
+        tab, use, text = self.web_address("http://192.0.2.1/", own)
+        self.assertEqual((tab.domain_var.get(), use), (own, "normal"))
+        self.assertIn("Chrome", text)
+        self.assertIn("Press Use this name", text)
+        # A name somebody typed or checked before isn't replaced.
+        tab, use, text = self.web_address("http://192.0.2.1/", own, typed="mine.example.org")
+        self.assertEqual((tab.domain_var.get(), use), ("mine.example.org", "disabled"))
+        self.assertIn(own, text)
+        # Not on Jetstream2, or already on HTTPS: nothing is offered.
+        tab, use, text = self.web_address("http://192.0.2.1/")
+        self.assertEqual((tab.domain_var.get(), use), ("", "disabled"))
+        tab, use, text = self.web_address("https://mine.example.org/", own)
+        self.assertEqual((tab.domain_var.get(), use), ("mine.example.org", "disabled"))
+        self.assertNotIn("Chrome", text)
+        self.web_address("")
+
     def test_data_settings_only_when_they_apply(self):
         self.open({"app.py": STREAMLIT, "requirements.txt": "streamlit\n"})
         tab = self.window.data_tab
@@ -191,6 +223,17 @@ class Window(unittest.TestCase):
             self.assertIn("Published. It took", tab.done_title.get())
             self.assertEqual(str(tab.done_open.cget("state")), "normal")
             self.assertEqual(self.dialogs, [])
+            # Chrome warns about http://, so HTTPS is offered before sharing.
+            self.assertTrue(tab.done_http.winfo_ismapped())
+            tab.on_https()
+            self.pump(.2)
+            self.assertEqual(self.window.notebook.index("current"), 3)
+            self.assertTrue(self.window.manage_tab.web_fold.is_open)
+            self.window.manage_tab.web_fold.show(False)
+            self.window.notebook.select(2)
+            self.say_live(state="running", health="responding", project_dir=folder,
+                          url="https://a.example.org/", entry_file="app.py")
+            self.assertFalse(tab.done_http.winfo_ismapped())
         finally:
             self.backend.deployment = real
             self.window.refresh_live()

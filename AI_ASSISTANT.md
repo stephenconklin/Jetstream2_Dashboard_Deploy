@@ -28,7 +28,8 @@ with a domain name. There is no login page: whoever has the link can see it.
    themselves on the server.
 5. **Don't change the server itself.** No `sudo`, no package installs, no
    `bootstrap.sh`, firewall, `/etc/fstab`, reboot, or `docker` commands that
-   remove things. Everything below works without them. If something seems to need
+   remove things. The one exception is turning on HTTPS, in step 5, once the
+   person has said yes. Everything else below works without them. If something seems to need
    one, say what and why, and let the person decide.
 6. **Don't delete anything on the server** without showing exactly what and
    getting a yes, including anything on a storage volume.
@@ -190,6 +191,8 @@ dashboards show an error as a normal page. So:
 1. Give the person the `url` and ask them to open it and try every tab, menu and
    plot. If you can use a browser, look at it yourself first. A picture from
    Chrome run with `--headless --screenshot` will do, if it's on this computer.
+   For an `http://` address, add
+   `--disable-features=HttpsFirstBalancedModeAutoEnable`, or the picture is blank.
    Such a picture can be taken before plots and tables arrive, so an empty panel
    in it doesn't prove a fault: look again, waiting longer. A page
    fetched with `curl` won't do: it's nearly empty until a browser runs it. Say
@@ -198,6 +201,18 @@ dashboards show an error as a normal page. So:
    the only place that names the real error behind "An error has occurred".
    Its "Running as root unnecessarily" line is always there and can be ignored.
 3. Only say it's working once somebody has seen it working.
+4. If it printed `https_note`, offer to turn on HTTPS before the link is shared:
+   Chrome warns people about `http://` addresses. `https_name` is a free name this
+   server already has. Say what the new address will be, that a certificate is
+   public, with that name in it, and that anyone using the dashboard has to
+   reload it. After a yes:
+
+    ```bash
+    sudo ./deploy/bootstrap.sh --yes --set-domain HTTPS_NAME
+    ```
+
+   It takes a minute or two, and changes nothing if it fails. Then give the
+   `https://` address.
 
 **`state=failed`**: `visitors` says what people see now, `detail` has the lines
 that stopped it, and `advice` says what to try. A dashboard that was live before
@@ -227,7 +242,7 @@ project on their computer, so the versions stay the same next time. If you wrote
 | Know if it's working | `./deploy/manage.sh health` |
 | Take it offline | Ask, then `./deploy/manage.sh stop`. `restart` brings it back |
 | Get help | `./deploy/manage.sh report` writes a file to send. It includes visitors' addresses and what the dashboard printed, so they should read it first |
-| Use their own domain name with HTTPS | They do it in the **Deploy My Dashboard** app on the server's desktop: Manage, then Web address and HTTPS |
+| Use a domain name of their own | They do it in the **Deploy My Dashboard** app on the server's desktop: Manage, then Web address and HTTPS |
 
 They can open that app at any time. It shows the same dashboard, and a publish
 you started.

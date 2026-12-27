@@ -23,6 +23,7 @@ class Publish(Scratch):
         super().setUp()
         self.live = backend.Deployment()
         self.patch("deployment", lambda: self.live)
+        self.patch("own_name", lambda: "s.abc1.projects.jetstream-cloud.org")
         self.project = self.dir / "sites"
         self.write("app.py", "import dash\napp = dash.Dash()\n")
         self.write("requirements.txt", "dash\n")
@@ -171,6 +172,10 @@ class Publish(Scratch):
         code, said = self.run_it("wait", "--seconds", 20)
         self.assertEqual((code, said["state"], said["url"]), (0, ["published"], ["http://y/"]))
         self.assertIn("open it", said["note"][0])
+        self.assertIn("Chrome", said["https_note"][0])
+        self.assertEqual(said["https_name"], ["s.abc1.projects.jetstream-cloud.org"])
+        self.live = backend.Deployment(state="running", health="responding", url="https://y/")
+        self.assertNotIn("https_note", self.run_it("wait")[1])
         self.assertNotIn("BUNDLE_DATA=1", (self.dir / "env").read_text())
 
     def test_own_data_folder_goes_with_it(self):

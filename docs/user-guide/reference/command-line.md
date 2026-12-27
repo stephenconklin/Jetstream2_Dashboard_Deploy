@@ -97,6 +97,7 @@ publish the other started. What it prints is in
 | **What your app printed** · **Show latest** | `./deploy/manage.sh logs [N]` |
 | **Storage** | `./deploy/manage.sh disk` |
 | **Free up space** | `./deploy/manage.sh cleanup` |
+| **Web address and HTTPS** · the name filled in | `./deploy/lib/domain.sh --own` (read-only) |
 | **Web address and HTTPS** · **Check** | `./deploy/lib/domain.sh <name>` (read-only) |
 | **Use this name with HTTPS** | `sudo ./deploy/bootstrap.sh --set-domain <name>` |
 | **Stop using this name** | `sudo ./deploy/bootstrap.sh --clear-domain` |

@@ -1095,6 +1095,20 @@ def check_domain(name: str) -> dict[str, str]:
     return out
 
 
+def own_name() -> str:
+    """The name Jetstream2 gave this server, when it points here, or "".
+
+    Every Jetstream2 server has one, so HTTPS doesn't need a domain of one's
+    own. Never raises: it's an offer, not something anyone asked for.
+    """
+    try:
+        proc = _run(["bash", str(DOMAIN_CHECK), "--porcelain", "--own"], timeout=30)
+    except BackendError:
+        return ""
+    facts = dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+    return facts.get("domain", "") if facts.get("domain_ok") == "1" else ""
+
+
 # certbot's own diagnostic lines: which name, what kind of failure, and Let's
 # Encrypt's explanation. Matched rather than taking the last N lines, because
 # what surrounds them is package-installer and progress noise.

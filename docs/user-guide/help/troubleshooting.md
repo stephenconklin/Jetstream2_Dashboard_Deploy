@@ -21,8 +21,13 @@ if you knew that, you wouldn't need this page.
 
 The browser shows nothing, an error, or spins forever.
 
-**First: check the address.** `http://` and not `https://` (unless you set up a
-domain name), the right IP, no port number, no trailing path. `http://149.165.170.42/`.
+**If Chrome says the site isn't secure or doesn't support a secure connection,**
+your dashboard is fine: choose to continue, then
+[turn on HTTPS](../part3-deploy/share-your-dashboard.md#can-i-get-https) so other
+people don't see that.
+
+**Otherwise, first check the address.** `http://` and not `https://` (unless you
+turned on HTTPS), the right IP, no port number, no trailing path. `http://149.165.170.42/`.
 
 Then open the Manage tab and match the headline:
 
@@ -400,6 +405,10 @@ These need a terminal.
       has to stay open even though visitors are sent to HTTPS.
     - **Too many attempts.** Let's Encrypt allows only five failed checks an
       hour for a name. Wait an hour.
+    - **`too many certificates already issued for "jetstream-cloud.org"`.** Let's
+      Encrypt limits new certificates per week for all Jetstream2 names
+      together, and others used them up. The message says when to try again. A
+      name of your own isn't affected.
     - **Let's Encrypt was busy.** Messages like `Service busy; retry later`
       or `Order's status ("invalid") is not acceptable` come from Let's
       Encrypt's side, not yours. The application already waits and retries

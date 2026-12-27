@@ -147,21 +147,20 @@ always an empty or wrong data folder.
 
 ## Web address and HTTPS { #web-address }
 
-Shows your dashboard's current address, and puts it on your own domain name
-with HTTPS. With no domain name, there's nothing to do here: the dashboard
-stays at `http://<your-instance-ip>/`.
+Shows your dashboard's current address, and turns on HTTPS, so Chrome doesn't
+warn people before opening it. The name Jetstream2 gave your server is already
+filled in: press **Use this name with HTTPS**. It takes a minute or two.
 
 <figure class="shot">
   <img src="../../assets/screenshots/p3-tab4-web-address.png"
-       alt="'Web address and HTTPS' open after a passing Check: dashboard.example.org typed in, a message that it points to this server, and Use this name with HTTPS ready to press.">
-  <figcaption>"Web address and HTTPS" open, after a passing Check: the domain name
-  typed in, the "points to this server" message, and Use this name with HTTPS
-  enabled.</figcaption>
+       alt="'Web address and HTTPS' open: the name Jetstream2 gave the server is filled in, and Use this name with HTTPS is ready to press.">
+  <figcaption>"Web address and HTTPS" open, with the server's own name filled in and
+  Use this name with HTTPS ready to press.</figcaption>
 </figure>
 
-To use a domain name, first point it at this server: a DNS **A record** with
+To use a domain name of your own instead, first point it at this server: a DNS **A record** with
 your instance's IP address (on Cloudflare, set to **DNS only**). See
-[Can I get https://?](share-your-dashboard.md#can-i-get-https). Then:
+[Turn on https://](share-your-dashboard.md#can-i-get-https). Then:
 
 1. Type the name, such as `salmon.myuniversity.edu`, and press **Check**. It
    only looks, and changes nothing. It tells you whether the name points to

@@ -205,6 +205,12 @@ def report(run: backend.RunHandle) -> int:
         say("url", live.url)
         say("note", "It answers. That doesn't show it's right: a dashboard with an "
                     "error in it answers too. Have somebody open it and look.")
+        warning = progress.http_warning(live.url)
+        if warning:
+            say("https_note", warning)
+            name = backend.own_name()
+            if name:
+                say("https_name", name)
         return 0
     if stopped:
         say("reason", "It was told to stop before it finished.")

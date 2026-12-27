@@ -231,6 +231,14 @@ def _relation(d: Draft, live: Live) -> tuple[str, str, str, bool]:
             "Update my dashboard", False)
 
 
+def http_warning(address: str) -> str:
+    """What visitors meet at a plain http:// address, or "" under HTTPS."""
+    if not address.startswith("http://"):
+        return ""
+    return ("Chrome, and perhaps other browsers, warns people before opening an "
+            "http:// address. Turning on HTTPS avoids that, and it's free.")
+
+
 def _live_line(live: Live) -> tuple[str, str, str]:
     """(level, sentence, what it means for visitors)."""
     if live.state == "checking":

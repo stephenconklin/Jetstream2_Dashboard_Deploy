@@ -231,8 +231,15 @@ restarts it.
 
 ### Can I get a proper domain name?
 
-Yes, and it's the only route to `https://`. See
-[Can I get https?](../part3-deploy/share-your-dashboard.md#can-i-get-https).
+Yes. Your server already has one from Jetstream2, and you can use your own
+instead. Either gives you `https://`, free. See
+[Turn on https](../part3-deploy/share-your-dashboard.md#can-i-get-https).
+
+### Why does Chrome warn people about my dashboard?
+
+Because its address starts with `http://`. Chrome asks people before opening any
+such address, whatever is on the page.
+[Turning on HTTPS](../part3-deploy/share-your-dashboard.md#can-i-get-https) stops it.
 
 ### Will the address change?
 

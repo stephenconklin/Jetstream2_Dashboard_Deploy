@@ -125,10 +125,18 @@ The usual route is the desktop app's Manage tab (**Web address**), or its
 command-line equivalents:
 
 ```bash
+./deploy/lib/domain.sh --own                                 # read-only: the name Jetstream2 gave this server
 ./deploy/lib/domain.sh dashboard.example.org                 # read-only: does it point here?
 sudo ./deploy/bootstrap.sh --set-domain dashboard.example.org [--email you@example.org]
 sudo ./deploy/bootstrap.sh --clear-domain                    # back to http://<IP>/
 ```
+
+Every Jetstream2 server already has such a name, `<server>.<project>.projects.jetstream-cloud.org`,
+so nobody needs to own a domain. `domain.sh --own` finds it by looking up who the
+public IP belongs to, and the app offers it, ready to use. It's worth using: Chrome
+warns people before opening any `http://` address. Let's Encrypt's weekly limit on new
+certificates counts all of `jetstream-cloud.org` together (renewals are exempt), so an
+unlucky week can refuse one; nothing changes on the server when that happens.
 
 How it fits together:
 

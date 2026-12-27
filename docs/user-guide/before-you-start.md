@@ -105,8 +105,8 @@ them:
 - **Docker.** The application builds and runs the container for you.
 - **A web server.** nginx is already installed and configured on the prepared
   image.
-- **A domain name.** Your dashboard gets a numeric IP address, which works
-  fine. A domain name is optional and only needed for `https://` — see
+- **A domain name.** Your server gets a free one from Jetstream2, which is enough
+  for `https://`. Using your own is optional — see
   [Share and update your dashboard](part3-deploy/share-your-dashboard.md#can-i-get-https).
 - **SSH keys**, unless you specifically want to copy files with `rsync`. The
   web desktop needs only a browser.
